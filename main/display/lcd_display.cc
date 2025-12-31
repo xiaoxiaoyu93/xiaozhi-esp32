@@ -914,11 +914,21 @@ void LcdDisplay::UpdateStatusBar(bool update_all) {
 
         lv_coord_t hres = display_ ? lv_display_get_horizontal_resolution(display_) : LV_HOR_RES;
         lv_coord_t vres = display_ ? lv_display_get_vertical_resolution(display_) : LV_VER_RES;
-        
+
+        // Root cause of the consistent ~10px vertical shift:
+        // The clock visuals are designed with a fixed margin from the container edges, and
+        // the UI's status bar height effectively shifts the perceived vertical center.
+        // Use half of the status bar height (computed from layout) instead of hard-coding.
+        lv_coord_t y_offset = 0;
+        if (status_bar_ != nullptr) {
+            lv_obj_update_layout(status_bar_);
+            y_offset = lv_obj_get_height(status_bar_) / 2;
+        }
+
         // 获取screen，直接在screen上创建时钟容器，避免受任何布局影响
         auto screen = lv_screen_active();
         
-        // 创建全屏容器（直接放在screen上，确保完全居中）
+        // 创建全屏容器（直接放在screen上，避免受布局影响）
         clock_container_ = lv_obj_create(screen);
         lv_obj_clear_flag(clock_container_, LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_add_flag(clock_container_, LV_OBJ_FLAG_IGNORE_LAYOUT);
@@ -926,7 +936,7 @@ void LcdDisplay::UpdateStatusBar(bool update_all) {
         lv_obj_set_style_border_width(clock_container_, 0, 0);
         lv_obj_set_style_pad_all(clock_container_, 0, 0);
         lv_obj_set_size(clock_container_, hres, vres);
-        lv_obj_set_pos(clock_container_, 0, 0);
+        lv_obj_set_pos(clock_container_, 0, y_offset);
 
         // 创建透明背景
         clock_face_ = lv_obj_create(clock_container_);
@@ -1045,6 +1055,16 @@ void LcdDisplay::UpdateStatusBar(bool update_all) {
             float dx = center_x - pos_x;
             float dy = center_y - pos_y;
             float radial_angle = atan2f(dy, dx);
+
+            // Move the line inward by half its length so it won't be clipped by the parent/screen.
+            // (The line is positioned by its top-left corner, but visually centered around pos_x/pos_y.)
+            float dist = sqrtf(dx * dx + dy * dy);
+            if (dist > 0.001f) {
+                float ux = dx / dist;
+                float uy = dy / dist;
+                pos_x += ux * (line_length / 2.0f);
+                pos_y += uy * (line_length / 2.0f);
+            }
             
             // 计算旋转角度（LVGL使用0.1度为单位，线条默认是垂直的需要加90度）
             int rotation_angle = static_cast<int>((radial_angle + kPi / 2) * 1800.0f / kPi);
