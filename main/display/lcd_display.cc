@@ -1013,7 +1013,8 @@ void LcdDisplay::UpdateStatusBar(bool update_all) {
         lv_label_set_text(clock_label_, time_text);
     }
     
-    // 更新秒针效果 - 墨水屏优化：使用粗细和长度共同表现强弱效果
+    // 更新秒针效果 - 墨水屏优化：从当前秒针开始，已扫过的秒针逐渐弱化
+    // 墨水屏对低透明度显示效果差，最低透明度保持在60%以上确保可见
     if (needs_second_update) {
         for (int i = 0; i < 60; ++i) {
             if (clock_second_lines_[i] == nullptr) continue;
@@ -1021,33 +1022,31 @@ void LcdDisplay::UpdateStatusBar(bool update_all) {
             if (i == current_second) {
                 // 当前秒针：最粗、最长、完全不透明
                 lv_obj_set_width(clock_second_lines_[i], 5);
-                lv_obj_set_height(clock_second_lines_[i], 35);  // 最长
+                lv_obj_set_height(clock_second_lines_[i], 20);  // 最长
                 lv_obj_set_style_bg_opa(clock_second_lines_[i], LV_OPA_COVER, 0);
             } else {
-                // 其他秒针：根据距离调整粗细、长度和透明度
-                // 计算与当前秒针的距离（顺时针方向）
-                int diff = (i - current_second + 60) % 60;
+                // 计算被扫过的时间（逆时针方向，即已经过去的秒数）
+                int diff = (current_second - i + 60) % 60;
                 
                 lv_opa_t opacity;
                 lv_coord_t width;
                 lv_coord_t length;
                 
-                if (diff <= 5 || diff >= 55) {
-                    // 最近5秒：较粗、较长、较亮
-                    int dist = (diff <= 5) ? diff : (60 - diff);
-                    opacity = LV_OPA_90 - (dist * 5);  // 90-65%
-                    width = 3;
-                    length = 30 - dist;  // 30-25
-                } else if (diff <= 15 || diff >= 45) {
-                    // 15秒内：中等粗细、中等长度、中等亮度
-                    opacity = LV_OPA_70;  // 70%
+                if (diff <= 5) {
+                    // 刚被扫过的5秒：逐渐弱化
+                    opacity = LV_OPA_90 - (diff * 6);  // 90% -> 60%（墨水屏最低阈值）
+                    width = 4 - (diff / 2);  // 4 -> 3 -> 2
+                    length = 18 - diff * 2;  // 18 -> 8
+                } else if (diff <= 15) {
+                    // 15秒内：继续弱化但保持墨水屏可见
+                    opacity = LV_OPA_60;  // 保持60%确保墨水屏显示
                     width = 2;
-                    length = 22;
+                    length = 8 - (diff - 5) / 3;  // 8 -> 5
                 } else {
-                    // 其他：较细、较短、较淡
-                    opacity = LV_OPA_60;  // 60% - 墨水屏仍能显示
+                    // 更早扫过的或未扫到的：最弱但仍可见（墨水屏最低阈值）
+                    opacity = LV_OPA_60;  // 墨水屏最低透明度60%
                     width = 2;
-                    length = 18;
+                    length = 3;  // 最短
                 }
                 
                 lv_obj_set_width(clock_second_lines_[i], width);
