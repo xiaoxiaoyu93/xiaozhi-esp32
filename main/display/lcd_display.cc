@@ -1166,20 +1166,14 @@ void LcdDisplay::UpdateStatusBar(bool update_all) {
                 opacity = LV_OPA_COVER;
                 width = 5;
                 length = 20;
-            } else if (diff <= 5.0f) {
-                // 刚被扫过的5秒：逐渐弱化（平滑渐变）
-                float fade = (diff - 0.5f) / 4.5f;  // 0.0 -> 1.0
+            } else if (diff <= 30.0f) {
+                // 彗星拖尾效果：30秒（50%）逐渐弱化
+                float fade = (diff - 0.5f) / 29.5f;  // 0.0 -> 1.0
                 opacity = LV_OPA_90 - static_cast<lv_opa_t>(fade * 30);  // 90% -> 60%
-                width = (fade < 0.5f) ? 4 : ((fade < 0.75f) ? 3 : 2);
+                width = (fade < 0.3f) ? 4 : ((fade < 0.6f) ? 3 : 2);
                 length = 18 - static_cast<lv_coord_t>(fade * 8);  // 18 -> 10
-            } else if (diff <= 15.0f) {
-                // 15秒内：继续弱化但保持墨水屏可见
-                opacity = LV_OPA_60;
-                width = 2;
-                // Weakened tick length should stay at 10px.
-                length = 10;
             } else {
-                // 更早扫过的或未扫到的：最弱但仍可见（墨水屏最低阈值）
+                // 剩余30秒（50%）：最弱但仍可见（墨水屏最低阈值）
                 opacity = LV_OPA_60;
                 width = 2;
                 length = 10;
