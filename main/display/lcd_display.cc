@@ -306,6 +306,25 @@ void LcdDisplay::Unlock() {
     lvgl_port_unlock();
 }
 
+void LcdDisplay::ToggleContentExceptClock(bool hide_other_children) {
+    if (content_ == nullptr) {
+        return;
+    }
+
+    uint32_t child_count = lv_obj_get_child_cnt(content_);
+    for (uint32_t i = 0; i < child_count; ++i) {
+        lv_obj_t* child = lv_obj_get_child(content_, i);
+        if (child == clock_container_) {
+            continue;
+        }
+        if (hide_other_children) {
+            lv_obj_add_flag(child, LV_OBJ_FLAG_HIDDEN);
+        } else {
+            lv_obj_clear_flag(child, LV_OBJ_FLAG_HIDDEN);
+        }
+    }
+}
+
 #if CONFIG_USE_WECHAT_MESSAGE_STYLE
 void LcdDisplay::SetupUI() {
     DisplayLockGuard lock(this);
@@ -856,6 +875,7 @@ void LcdDisplay::UpdateStatusBar(bool update_all) {
         if (clock_container_ != nullptr) {
             lv_obj_add_flag(clock_container_, LV_OBJ_FLAG_HIDDEN);
         }
+        ToggleContentExceptClock(false);
         return;
     }
 
@@ -937,6 +957,8 @@ void LcdDisplay::UpdateStatusBar(bool update_all) {
     };
 
     ensure_clock();
+
+    ToggleContentExceptClock(true);
 
     if (clock_container_ == nullptr || clock_face_ == nullptr) {
         return;

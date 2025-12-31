@@ -50,6 +50,7 @@ protected:
     void SetupUI();
     virtual bool Lock(int timeout_ms = 0) override;
     virtual void Unlock() override;
+    void ToggleContentExceptClock(bool hide_other_children);
 
 protected:
     // 添加protected构造函数
