@@ -984,13 +984,79 @@ void LcdDisplay::UpdateStatusBar(bool update_all) {
         lv_coord_t top = margin;
         lv_coord_t bottom = clock_h - margin;
         
-        // 计算周长
-        lv_coord_t width = right - left;
-        lv_coord_t height = bottom - top;
-        lv_coord_t straight_width = width - 2 * corner_radius;
-        lv_coord_t straight_height = height - 2 * corner_radius;
-        float corner_arc = kPi * corner_radius / 2;
-        float total_perimeter = 2 * straight_width + 2 * straight_height + 4 * corner_arc;
+        // 简单清晰：从12点开始均匀分布60个刻度，只在45度附近(±5度)处理圆角
+        auto compute_perimeter_point = [&](float angle_deg, float* out_x, float* out_y) {
+            // angle_deg: 0度在12点，顺时针
+            const float cx = static_cast<float>(center_x);
+            const float cy = static_cast<float>(center_y);
+            const float l = static_cast<float>(left);
+            const float r = static_cast<float>(right);
+            const float t = static_cast<float>(top);
+            const float b = static_cast<float>(bottom);
+            const float rr = static_cast<float>(corner_radius);
+            
+            // 转为弧度
+            float angle_rad = angle_deg * kPi / 180.0f;
+            float dx = sinf(angle_rad);
+            float dy = -cosf(angle_rad);
+            
+            // 按90度取模得到区间(0-3)和区间内角度(0-90)
+            float norm_angle = fmodf(angle_deg, 360.0f);
+            if (norm_angle < 0) norm_angle += 360.0f;
+            int interval = static_cast<int>(norm_angle / 90.0f);
+            float angle_in_interval = fmodf(norm_angle, 90.0f);
+            
+            // 判断是否接近45度(±5度) - 这时才需要圆角处理
+            bool near_corner = (angle_in_interval >= 40.0f && angle_in_interval <= 50.0f);
+            
+            float hit_x = cx, hit_y = cy;
+            
+            if (!near_corner) {
+                // 直边：简单射线与矩形相交
+                float t_ray, t_min = 1e30f;
+                if (dy < 0 && (t_ray = (t - cy) / dy) > 0) { hit_x = cx + t_ray * dx; hit_y = t; t_min = t_ray; }
+                if (dx > 0 && (t_ray = (r - cx) / dx) > 0 && t_ray < t_min) { hit_x = r; hit_y = cy + t_ray * dy; t_min = t_ray; }
+                if (dy > 0 && (t_ray = (b - cy) / dy) > 0 && t_ray < t_min) { hit_x = cx + t_ray * dx; hit_y = b; t_min = t_ray; }
+                if (dx < 0 && (t_ray = (l - cx) / dx) > 0 && t_ray < t_min) { hit_x = l; hit_y = cy + t_ray * dy; }
+            } else {
+                // 圆角：与对应拐角的圆弧相交
+                float corner_cx, corner_cy;
+                if (interval == 0) {  // 0-90: 右上角
+                    corner_cx = r - rr;
+                    corner_cy = t + rr;
+                } else if (interval == 1) {  // 90-180: 右下角
+                    corner_cx = r - rr;
+                    corner_cy = b - rr;
+                } else if (interval == 2) {  // 180-270: 左下角
+                    corner_cx = l + rr;
+                    corner_cy = b - rr;
+                } else {  // 270-360: 左上角
+                    corner_cx = l + rr;
+                    corner_cy = t + rr;
+                }
+                
+                // 射线与圆相交
+                float ox = cx - corner_cx;
+                float oy = cy - corner_cy;
+                float a = dx * dx + dy * dy;
+                float b_coef = 2.0f * (dx * ox + dy * oy);
+                float c = ox * ox + oy * oy - rr * rr;
+                float disc = b_coef * b_coef - 4.0f * a * c;
+                
+                if (disc >= 0) {
+                    float t_hit = (-b_coef + sqrtf(disc)) / (2.0f * a);
+                    hit_x = cx + t_hit * dx;
+                    hit_y = cy + t_hit * dy;
+                } else {
+                    // 退化到直边
+                    hit_x = cx + 100.0f * dx;
+                    hit_y = cy + 100.0f * dy;
+                }
+            }
+            
+            *out_x = hit_x;
+            *out_y = hit_y;
+        };
         
         for (int i = 0; i < 60; ++i) {
             clock_second_lines_[i] = lv_obj_create(clock_face_);
@@ -999,64 +1065,11 @@ void LcdDisplay::UpdateStatusBar(bool update_all) {
             lv_obj_set_style_radius(clock_second_lines_[i], 1, 0);
             lv_obj_add_flag(clock_second_lines_[i], LV_OBJ_FLAG_IGNORE_LAYOUT);
             
-            // 计算在周长上的位置（从左上角开始，顺时针）
-            float distance = (i / 60.0f) * total_perimeter;
-            float pos_x = 0, pos_y = 0;
-            
-            // 定义各段的累积长度
-            float d1 = straight_width;           // 顶边
-            float d2 = d1 + corner_arc;          // 右上圆角
-            float d3 = d2 + straight_height;     // 右边
-            float d4 = d3 + corner_arc;          // 右下圆角
-            float d5 = d4 + straight_width;      // 底边
-            float d6 = d5 + corner_arc;          // 左下圆角
-            float d7 = d6 + straight_height;     // 左边
-            // d8 = d7 + corner_arc = total_perimeter  // 左上圆角
-            
-            if (distance < d1) {
-                // 顶边：从左上角向右
-                pos_x = left + corner_radius + distance;
-                pos_y = top;
-            } else if (distance < d2) {
-                // 右上圆角
-                float arc_dist = distance - d1;
-                float angle = (arc_dist / corner_arc) * (kPi / 2);  // 0->π/2
-                pos_x = right - corner_radius + corner_radius * cosf(angle);
-                pos_y = top + corner_radius - corner_radius * sinf(angle);
-            } else if (distance < d3) {
-                // 右边：向下
-                float edge_dist = distance - d2;
-                pos_x = right;
-                pos_y = top + corner_radius + edge_dist;
-            } else if (distance < d4) {
-                // 右下圆角
-                float arc_dist = distance - d3;
-                float angle = (arc_dist / corner_arc) * (kPi / 2);
-                pos_x = right - corner_radius + corner_radius * sinf(angle);
-                pos_y = bottom - corner_radius + corner_radius * cosf(angle);
-            } else if (distance < d5) {
-                // 底边：从右向左
-                float edge_dist = distance - d4;
-                pos_x = right - corner_radius - edge_dist;
-                pos_y = bottom;
-            } else if (distance < d6) {
-                // 左下圆角
-                float arc_dist = distance - d5;
-                float angle = (arc_dist / corner_arc) * (kPi / 2);
-                pos_x = left + corner_radius - corner_radius * cosf(angle);
-                pos_y = bottom - corner_radius + corner_radius * sinf(angle);
-            } else if (distance < d7) {
-                // 左边：向上
-                float edge_dist = distance - d6;
-                pos_x = left;
-                pos_y = bottom - corner_radius - edge_dist;
-            } else {
-                // 左上圆角
-                float arc_dist = distance - d7;
-                float angle = (arc_dist / corner_arc) * (kPi / 2);
-                pos_x = left + corner_radius - corner_radius * sinf(angle);
-                pos_y = top + corner_radius - corner_radius * cosf(angle);
-            }
+            // 计算角度（0度在顶部12点，顺时针）
+            float angle_deg = (i / 60.0f) * 360.0f;
+            float pos_x = 0.0f;
+            float pos_y = 0.0f;
+            compute_perimeter_point(angle_deg, &pos_x, &pos_y);
             
             // 线条尺寸
             lv_coord_t line_length = 25;
