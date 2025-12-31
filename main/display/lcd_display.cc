@@ -929,63 +929,60 @@ void LcdDisplay::UpdateStatusBar(bool update_all) {
 
         // 创建大字体数字时钟标签，铺满屏幕
         clock_label_ = lv_label_create(clock_container_);
-        // 使用emoji字体显示大号时间
+        // 使用emoji字体显示大号时间，并设置更大的字体大小
         lv_obj_set_style_text_font(clock_label_, fonts_.emoji_font, 0);
         lv_obj_set_style_text_color(clock_label_, current_theme_.text, 0);
+        // 设置初始文本以便正确居中
+        lv_label_set_text(clock_label_, "00:00");
         lv_obj_center(clock_label_);
+        // 让时间数字更大更醒目
+        lv_obj_set_style_transform_scale(clock_label_, 300, 0);  // 放大3倍
 
-        // 创建60个秒针线条，组成圆角矩形
+        // 创建60个秒针线条，均匀分布在圆形边缘
         lv_coord_t center_x = hres / 2;
         lv_coord_t center_y = vres / 2;
         
-        // 计算圆角矩形的尺寸
-        lv_coord_t rect_width = hres - 20;
-        lv_coord_t rect_height = vres - 20;
+        // 计算圆形半径（使用屏幕较小边的90%）
+        lv_coord_t radius = ((hres < vres ? hres : vres) * 9 / 10) / 2;
         
         for (int i = 0; i < 60; ++i) {
             clock_second_lines_[i] = lv_obj_create(clock_face_);
             lv_obj_set_style_bg_color(clock_second_lines_[i], current_theme_.text, 0);
             lv_obj_set_style_border_width(clock_second_lines_[i], 0, 0);
-            lv_obj_set_style_radius(clock_second_lines_[i], 0, 0);
+            lv_obj_set_style_radius(clock_second_lines_[i], 1, 0);
             lv_obj_add_flag(clock_second_lines_[i], LV_OBJ_FLAG_IGNORE_LAYOUT);
             
-            // 计算位置：将60个刻度分布在圆角矩形周边
-            float angle = (i / 60.0f) * 2.0f * kPi;
-            
-            // 计算在圆角矩形边缘的位置
+            // 计算角度（从12点方向开始，顺时针）
+            float angle = (i / 60.0f) * 2.0f * kPi - kPi / 2;  // -π/2 让0秒从顶部开始
             float cos_a = cosf(angle);
             float sin_a = sinf(angle);
             
-            lv_coord_t x, y;
-            float half_w = rect_width / 2.0f;
-            float half_h = rect_height / 2.0f;
+            // 线条长度（从外圈向内）
+            lv_coord_t line_length = 25;
+            lv_coord_t line_width = 2;
             
-            // 根据角度确定在矩形的哪条边
-            float abs_cos = cos_a > 0 ? cos_a : -cos_a;
-            float abs_sin = sin_a > 0 ? sin_a : -sin_a;
+            // 计算线条外端的位置（在圆的边缘）
+            lv_coord_t outer_x = center_x + static_cast<lv_coord_t>(radius * cos_a);
+            lv_coord_t outer_y = center_y + static_cast<lv_coord_t>(radius * sin_a);
             
-            if (abs_cos * half_h > abs_sin * half_w) {
-                // 在左右边
-                x = center_x + (cos_a > 0 ? half_w : -half_w);
-                y = center_y - sin_a * half_w / abs_cos;
-            } else {
-                // 在上下边
-                x = center_x + cos_a * half_h / abs_sin;
-                y = center_y - (sin_a > 0 ? half_h : -half_h);
-            }
+            // 计算线条内端的位置
+            lv_coord_t inner_x = center_x + static_cast<lv_coord_t>((radius - line_length) * cos_a);
+            lv_coord_t inner_y = center_y + static_cast<lv_coord_t>((radius - line_length) * sin_a);
             
-            // 设置线条尺寸和位置（从中心指向边缘的线条）
-            lv_coord_t line_length = 30;  // 线条长度
-            lv_obj_set_size(clock_second_lines_[i], 2, line_length);
+            // 设置线条为竖直方向
+            lv_obj_set_size(clock_second_lines_[i], line_width, line_length);
             
-            // 计算旋转角度
-            int rotation_angle = static_cast<int>((angle * 1800.0f / kPi)) % 3600;
+            // 计算旋转角度（LVGL使用0.1度为单位）
+            int rotation_angle = static_cast<int>((angle + kPi / 2) * 1800.0f / kPi);
             lv_obj_set_style_transform_rotation(clock_second_lines_[i], rotation_angle, 0);
             
-            lv_obj_set_pos(clock_second_lines_[i], x - 1, y - line_length / 2);
+            // 设置位置（使用线条中心点）
+            lv_coord_t center_line_x = (outer_x + inner_x) / 2;
+            lv_coord_t center_line_y = (outer_y + inner_y) / 2;
+            lv_obj_set_pos(clock_second_lines_[i], center_line_x - line_width / 2, center_line_y - line_length / 2);
             
-            // 初始透明度很低
-            lv_obj_set_style_bg_opa(clock_second_lines_[i], LV_OPA_10, 0);
+            // 所有秒针都显示，但透明度较低
+            lv_obj_set_style_bg_opa(clock_second_lines_[i], LV_OPA_30, 0);
         }
 
         lv_obj_move_foreground(clock_container_);
@@ -1016,33 +1013,38 @@ void LcdDisplay::UpdateStatusBar(bool update_all) {
         lv_label_set_text(clock_label_, time_text);
     }
     
-    // 更新秒针效果
+    // 更新秒针效果 - 所有秒针都显示，当前秒针加粗高亮，其他秒针根据距离渐隐
     if (needs_second_update) {
         for (int i = 0; i < 60; ++i) {
             if (clock_second_lines_[i] == nullptr) continue;
             
             if (i == current_second) {
-                // 当前秒针：加粗、不透明
+                // 当前秒针：加粗、完全不透明
                 lv_obj_set_width(clock_second_lines_[i], 4);
                 lv_obj_set_style_bg_opa(clock_second_lines_[i], LV_OPA_COVER, 0);
             } else {
-                // 计算渐隐效果：离当前秒针越远越透明
+                // 计算与当前秒针的距离（顺时针方向）
                 int diff = (i - current_second + 60) % 60;
-                if (diff > 30) diff = 60 - diff;  // 取较小的差值
                 
                 lv_opa_t opacity;
-                if (diff <= 5) {
-                    // 最近5秒：渐隐
-                    opacity = LV_OPA_COVER - (diff * 40);
-                } else if (diff <= 15) {
-                    // 中等距离：较淡
-                    opacity = LV_OPA_30 - ((diff - 5) * 2);
+                lv_coord_t width;
+                
+                if (diff <= 3 || diff >= 57) {
+                    // 最近3秒：明显可见
+                    int dist = (diff <= 3) ? diff : (60 - diff);
+                    opacity = LV_OPA_80 - (dist * 15);
+                    width = 3;
+                } else if (diff <= 10 || diff >= 50) {
+                    // 10秒内：中等可见
+                    opacity = LV_OPA_50;
+                    width = 2;
                 } else {
-                    // 远距离：非常淡或不可见
-                    opacity = LV_OPA_10;
+                    // 其他：始终可见但很淡
+                    opacity = LV_OPA_30;
+                    width = 2;
                 }
                 
-                lv_obj_set_width(clock_second_lines_[i], 2);
+                lv_obj_set_width(clock_second_lines_[i], width);
                 lv_obj_set_style_bg_opa(clock_second_lines_[i], opacity, 0);
             }
         }
