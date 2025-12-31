@@ -951,16 +951,18 @@ void LcdDisplay::UpdateStatusBar(bool update_all) {
         lv_coord_t margin = 10;
         lv_coord_t corner_radius = 20;
         
-        // 计算矩形边界（绝对坐标）
+        // 矩形边界
         lv_coord_t left = margin;
         lv_coord_t right = hres - margin;
         lv_coord_t top = margin;
         lv_coord_t bottom = vres - margin;
         
-        // 计算直线段长度和圆角弧长
-        float straight_width = (right - left) - 2 * corner_radius;   // 顶边和底边的直线长度
-        float straight_height = (bottom - top) - 2 * corner_radius;  // 左边和右边的直线长度
-        float corner_arc = kPi * corner_radius / 2;  // 每个圆角的弧长
+        // 计算周长
+        lv_coord_t width = right - left;
+        lv_coord_t height = bottom - top;
+        lv_coord_t straight_width = width - 2 * corner_radius;
+        lv_coord_t straight_height = height - 2 * corner_radius;
+        float corner_arc = kPi * corner_radius / 2;
         float total_perimeter = 2 * straight_width + 2 * straight_height + 4 * corner_arc;
         
         for (int i = 0; i < 60; ++i) {
@@ -970,61 +972,63 @@ void LcdDisplay::UpdateStatusBar(bool update_all) {
             lv_obj_set_style_radius(clock_second_lines_[i], 1, 0);
             lv_obj_add_flag(clock_second_lines_[i], LV_OBJ_FLAG_IGNORE_LAYOUT);
             
-            // 计算当前点在周长上的距离
+            // 计算在周长上的位置（从左上角开始，顺时针）
             float distance = (i / 60.0f) * total_perimeter;
             float pos_x = 0, pos_y = 0;
             
-            // 按8个区段计算位置（从顶边中心开始，顺时针）
-            float half_straight_width = straight_width / 2;
+            // 定义各段的累积长度
+            float d1 = straight_width;           // 顶边
+            float d2 = d1 + corner_arc;          // 右上圆角
+            float d3 = d2 + straight_height;     // 右边
+            float d4 = d3 + corner_arc;          // 右下圆角
+            float d5 = d4 + straight_width;      // 底边
+            float d6 = d5 + corner_arc;          // 左下圆角
+            float d7 = d6 + straight_height;     // 左边
+            // d8 = d7 + corner_arc = total_perimeter  // 左上圆角
             
-            if (distance < half_straight_width) {
-                // 顶边右半段
-                pos_x = center_x + distance;
+            if (distance < d1) {
+                // 顶边：从左上角向右
+                pos_x = left + corner_radius + distance;
                 pos_y = top;
-            } else if (distance < half_straight_width + corner_arc) {
+            } else if (distance < d2) {
                 // 右上圆角
-                float arc_dist = distance - half_straight_width;
-                float angle = (arc_dist / corner_arc) * (kPi / 2);
+                float arc_dist = distance - d1;
+                float angle = (arc_dist / corner_arc) * (kPi / 2);  // 0->π/2
                 pos_x = right - corner_radius + corner_radius * cosf(angle);
                 pos_y = top + corner_radius - corner_radius * sinf(angle);
-            } else if (distance < half_straight_width + corner_arc + straight_height) {
-                // 右边
-                float edge_dist = distance - half_straight_width - corner_arc;
+            } else if (distance < d3) {
+                // 右边：向下
+                float edge_dist = distance - d2;
                 pos_x = right;
                 pos_y = top + corner_radius + edge_dist;
-            } else if (distance < half_straight_width + corner_arc + straight_height + corner_arc) {
+            } else if (distance < d4) {
                 // 右下圆角
-                float arc_dist = distance - half_straight_width - corner_arc - straight_height;
+                float arc_dist = distance - d3;
                 float angle = (arc_dist / corner_arc) * (kPi / 2);
                 pos_x = right - corner_radius + corner_radius * sinf(angle);
                 pos_y = bottom - corner_radius + corner_radius * cosf(angle);
-            } else if (distance < half_straight_width + corner_arc + straight_height + corner_arc + straight_width) {
-                // 底边（从右到左）
-                float edge_dist = distance - half_straight_width - corner_arc - straight_height - corner_arc;
+            } else if (distance < d5) {
+                // 底边：从右向左
+                float edge_dist = distance - d4;
                 pos_x = right - corner_radius - edge_dist;
                 pos_y = bottom;
-            } else if (distance < half_straight_width + corner_arc + straight_height + corner_arc + straight_width + corner_arc) {
+            } else if (distance < d6) {
                 // 左下圆角
-                float arc_dist = distance - half_straight_width - corner_arc - straight_height - corner_arc - straight_width;
+                float arc_dist = distance - d5;
                 float angle = (arc_dist / corner_arc) * (kPi / 2);
                 pos_x = left + corner_radius - corner_radius * cosf(angle);
                 pos_y = bottom - corner_radius + corner_radius * sinf(angle);
-            } else if (distance < half_straight_width + corner_arc + straight_height + corner_arc + straight_width + corner_arc + straight_height) {
-                // 左边（从下到上）
-                float edge_dist = distance - half_straight_width - corner_arc - straight_height - corner_arc - straight_width - corner_arc;
+            } else if (distance < d7) {
+                // 左边：向上
+                float edge_dist = distance - d6;
                 pos_x = left;
                 pos_y = bottom - corner_radius - edge_dist;
-            } else if (distance < half_straight_width + corner_arc + straight_height + corner_arc + straight_width + corner_arc + straight_height + corner_arc) {
+            } else {
                 // 左上圆角
-                float arc_dist = distance - half_straight_width - corner_arc - straight_height - corner_arc - straight_width - corner_arc - straight_height;
+                float arc_dist = distance - d7;
                 float angle = (arc_dist / corner_arc) * (kPi / 2);
                 pos_x = left + corner_radius - corner_radius * sinf(angle);
                 pos_y = top + corner_radius - corner_radius * cosf(angle);
-            } else {
-                // 顶边左半段（回到起点）
-                float edge_dist = distance - half_straight_width - corner_arc - straight_height - corner_arc - straight_width - corner_arc - straight_height - corner_arc;
-                pos_x = left + corner_radius + edge_dist;
-                pos_y = top;
             }
             
             // 线条尺寸
