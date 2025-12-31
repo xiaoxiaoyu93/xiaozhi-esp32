@@ -875,8 +875,21 @@ void LcdDisplay::UpdateStatusBar(bool update_all) {
         if (clock_container_ != nullptr) {
             lv_obj_add_flag(clock_container_, LV_OBJ_FLAG_HIDDEN);
         }
+        if (status_bar_ != nullptr) {
+            lv_obj_clear_flag(status_bar_, LV_OBJ_FLAG_HIDDEN);
+        }
+        if (side_bar_ != nullptr) {
+            lv_obj_clear_flag(side_bar_, LV_OBJ_FLAG_HIDDEN);
+        }
         ToggleContentExceptClock(false);
         return;
+    }
+
+    if (status_bar_ != nullptr) {
+        lv_obj_add_flag(status_bar_, LV_OBJ_FLAG_HIDDEN);
+    }
+    if (side_bar_ != nullptr) {
+        lv_obj_add_flag(side_bar_, LV_OBJ_FLAG_HIDDEN);
     }
 
     time_t now = time(nullptr);
