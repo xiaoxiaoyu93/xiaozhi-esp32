@@ -41,6 +41,9 @@ protected:
     lv_obj_t* clock_face_ = nullptr;
     lv_obj_t* clock_label_ = nullptr;
     lv_obj_t* clock_second_lines_[60] = {nullptr};  // 60个秒针线条
+    lv_coord_t clock_second_anchor_x_[60] = {0};
+    lv_coord_t clock_second_anchor_y_[60] = {0};
+    int clock_second_rotation_[60] = {0};
     int clock_last_minute_ = -1;
     int clock_last_second_ = -1;
 

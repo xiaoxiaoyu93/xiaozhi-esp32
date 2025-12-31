@@ -1055,25 +1055,25 @@ void LcdDisplay::UpdateStatusBar(bool update_all) {
             float dx = center_x - pos_x;
             float dy = center_y - pos_y;
             float radial_angle = atan2f(dy, dx);
+            
+            // Anchor behaviour:
+            // - Outer end stays fixed on the perimeter (pos_x,pos_y)
+            // - Variable length grows inward (toward center)
+            // Achieve this by rotating around the outer end (pivot at the top-center of the rectangle).
+            // Rotation is chosen so the rectangle's +Y axis points toward the center.
+            clock_second_anchor_x_[i] = static_cast<lv_coord_t>(pos_x);
+            clock_second_anchor_y_[i] = static_cast<lv_coord_t>(pos_y);
 
-            // Move the line inward by half its length so it won't be clipped by the parent/screen.
-            // (The line is positioned by its top-left corner, but visually centered around pos_x/pos_y.)
-            float dist = sqrtf(dx * dx + dy * dy);
-            if (dist > 0.001f) {
-                float ux = dx / dist;
-                float uy = dy / dist;
-                pos_x += ux * (line_length / 2.0f);
-                pos_y += uy * (line_length / 2.0f);
-            }
-            
-            // 计算旋转角度（LVGL使用0.1度为单位，线条默认是垂直的需要加90度）
-            int rotation_angle = static_cast<int>((radial_angle + kPi / 2) * 1800.0f / kPi);
+            int rotation_angle = static_cast<int>((radial_angle - kPi / 2) * 1800.0f / kPi);
+            clock_second_rotation_[i] = rotation_angle;
             lv_obj_set_style_transform_rotation(clock_second_lines_[i], rotation_angle, 0);
-            
-            // 设置位置（考虑线条宽度和长度的偏移）
-            lv_obj_set_pos(clock_second_lines_[i], 
-                          static_cast<lv_coord_t>(pos_x) - line_width / 2, 
-                          static_cast<lv_coord_t>(pos_y) - line_length / 2);
+
+            lv_obj_set_style_transform_pivot_x(clock_second_lines_[i], line_width / 2, 0);
+            lv_obj_set_style_transform_pivot_y(clock_second_lines_[i], 0, 0);
+
+            lv_obj_set_pos(clock_second_lines_[i],
+                          clock_second_anchor_x_[i] - line_width / 2,
+                          clock_second_anchor_y_[i]);
             
             // 所有秒针都显示，墨水屏需要较高对比度才能看到
             lv_obj_set_style_bg_opa(clock_second_lines_[i], LV_OPA_70, 0);
@@ -1152,6 +1152,12 @@ void LcdDisplay::UpdateStatusBar(bool update_all) {
             
             lv_obj_set_width(clock_second_lines_[i], width);
             lv_obj_set_height(clock_second_lines_[i], length);
+            // Keep the outer end fixed: update pivot + position when width/length changes.
+            lv_obj_set_style_transform_pivot_x(clock_second_lines_[i], width / 2, 0);
+            lv_obj_set_style_transform_pivot_y(clock_second_lines_[i], 0, 0);
+            lv_obj_set_pos(clock_second_lines_[i],
+                          clock_second_anchor_x_[i] - width / 2,
+                          clock_second_anchor_y_[i]);
             lv_obj_set_style_bg_opa(clock_second_lines_[i], opacity, 0);
         }
     }

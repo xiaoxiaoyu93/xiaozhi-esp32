@@ -24,6 +24,17 @@
 
 #define TAG "CustomLcdDisplay"
 
+// Debug:
+// - Set `display.debug_band` to true in NVS settings to draw black bands at the
+//   logical top & bottom of the framebuffer. This helps diagnose whether the
+//   perceived top occlusion is actually a refresh/invalidation issue or a
+//   coordinate mapping issue.
+// - Also logs flush area min/max Y occasionally.
+static bool s_debug_band_enabled = false;
+static int s_flush_count = 0;
+static int s_min_y1_seen = 10000;
+static int s_max_y2_seen = -10000;
+
 
 #define BYTES_PER_PIXEL (LV_COLOR_FORMAT_GET_SIZE(LV_COLOR_FORMAT_RGB565))
 #define BUFF_SIZE (EXAMPLE_LCD_WIDTH * EXAMPLE_LCD_HEIGHT * BYTES_PER_PIXEL)
@@ -78,17 +89,58 @@ void CustomLcdDisplay::example_lvgl_flush_cb(lv_display_t * disp, const lv_area_
 {
     assert(disp != NULL);
     CustomLcdDisplay *driver = (CustomLcdDisplay *)lv_display_get_user_data(disp);
-    uint16_t *buffer = (uint16_t *)color_p;
-	driver->EPD_Clear();
-  	for(int y = area->y1; y <= area->y2; y++)
-  	{
-  	 	for(int x = area->x1; x <= area->x2; x++) 
-  	 	{
-  	 	   	uint8_t color = (*buffer < 0x7fff) ? DRIVER_COLOR_BLACK : DRIVER_COLOR_WHITE;
-  	 	   	driver->EPD_DrawColorPixel(x,y,color);
-  	 	   	buffer++;
-  	 	}
-  	}
+    const uint16_t *fb = (const uint16_t *)color_p;
+    const int stride = driver ? driver->Width : 0;
+
+    // Track flush coverage to see if the top rows are ever included.
+    s_flush_count++;
+    if (area) {
+        if (area->y1 < s_min_y1_seen) s_min_y1_seen = area->y1;
+        if (area->y2 > s_max_y2_seen) s_max_y2_seen = area->y2;
+    }
+    if ((s_flush_count % 50) == 0 && area) {
+        ESP_LOGI(TAG, "flush area y=[%d..%d], seen y=[%d..%d]", area->y1, area->y2, s_min_y1_seen, s_max_y2_seen);
+    }
+    if (s_debug_band_enabled && area && area->y1 < 10) {
+        ESP_LOGI(TAG, "flush touches top10: area=(%d,%d)-(%d,%d)", area->x1, area->y1, area->x2, area->y2);
+    }
+    // LV_DISPLAY_RENDER_MODE_FULL: LVGL's color_p typically points to the full
+    // framebuffer (0,0) while `area` describes the invalidated region.
+    // Index by absolute (x,y) to avoid systematic misalignment/banding.
+    for (int y = area->y1; y <= area->y2; y++) {
+        for (int x = area->x1; x <= area->x2; x++) {
+            const uint16_t px = fb[y * stride + x];
+            const uint8_t color = (px < 0x7fff) ? DRIVER_COLOR_BLACK : DRIVER_COLOR_WHITE;
+            driver->EPD_DrawColorPixel(x, y, color);
+        }
+    }
+
+    // Optional diagnostic: draw 5px black bands at logical top and bottom.
+    // If the band appears at the *bottom* (or not at all), we have a coordinate
+    // mapping / driver window issue.
+    if (s_debug_band_enabled) {
+        for (int y = 0; y < 5; ++y) {
+            for (int x = 0; x < driver->Width; ++x) {
+                driver->EPD_DrawColorPixel(x, y, DRIVER_COLOR_BLACK);
+            }
+        }
+
+        // Rows 5..9: checkerboard pattern. If this stays white, the driver is
+        // failing to update these rows. If it appears, then the "white strip"
+        // is coming from UI layout/invalidation (nothing drawn there).
+        for (int y = 5; y < 10; ++y) {
+            for (int x = 0; x < driver->Width; ++x) {
+                const bool black = ((x ^ y) & 1) != 0;
+                driver->EPD_DrawColorPixel(x, y, black ? DRIVER_COLOR_BLACK : DRIVER_COLOR_WHITE);
+            }
+        }
+
+        for (int y = driver->Height - 5; y < driver->Height; ++y) {
+            for (int x = 0; x < driver->Width; ++x) {
+                driver->EPD_DrawColorPixel(x, y, DRIVER_COLOR_BLACK);
+            }
+        }
+    }
   	driver->EPD_DisplayPart();
 	lv_disp_flush_ready(disp);
 }
@@ -139,6 +191,14 @@ CustomLcdDisplay::CustomLcdDisplay(esp_lcd_panel_io_handle_t panel_io, esp_lcd_p
     }
 
     ESP_LOGI(TAG, "ui start");
+
+    // Load debug flags (NVS) once at startup.
+    // Namespace: display, key: debug_band
+    {
+        Settings settings("display", false);
+        s_debug_band_enabled = settings.GetBool("debug_band", false);
+        ESP_LOGI(TAG, "display.debug_band=%s", s_debug_band_enabled ? "true" : "false");
+    }
 
     SetupUI();
 }
@@ -267,7 +327,8 @@ void CustomLcdDisplay::EPD_SetWindows(uint16_t Xstart, uint16_t Ystart, uint16_t
 void CustomLcdDisplay::EPD_SetCursor(uint16_t Xstart, uint16_t Ystart)
 {
     EPD_SendCommand(0x4E); // SET_RAM_X_ADDRESS_COUNTER
-    EPD_SendData(Xstart & 0xFF);
+    // X address counter is in bytes (8 pixels per byte)
+    EPD_SendData((Xstart >> 3) & 0xFF);
 
     EPD_SendCommand(0x4F); // SET_RAM_Y_ADDRESS_COUNTER
     EPD_SendData(Ystart & 0xFF);
@@ -328,7 +389,7 @@ void CustomLcdDisplay::EPD_Init() {
     EPD_SendCommand(0x11); //data entry mode
     EPD_SendData(0x01);
 
-	EPD_SetWindows(0, Width-1, Height-1, 0);
+    EPD_SetWindows(0, Height - 1, Width - 1, 0);
 
     EPD_SendCommand(0x3C); //BorderWavefrom
     EPD_SendData(0x01);
@@ -340,7 +401,7 @@ void CustomLcdDisplay::EPD_Init() {
     EPD_SendData(0XB1);
     EPD_SendCommand(0x20);
 
-    EPD_SetCursor(0, Height-1);
+    EPD_SetCursor(0, Height - 1);
 	read_busy();
 	
 	EPD_SetLut(WF_Full_1IN54);
@@ -353,6 +414,8 @@ void CustomLcdDisplay::EPD_Clear() {
 
 void CustomLcdDisplay::EPD_Display() {
     int buffer_len = lcd_spi_data.buffer_len;
+    EPD_SetWindows(0, Height - 1, Width - 1, 0);
+    EPD_SetCursor(0, Height - 1);
     EPD_SendCommand(0x24);
     assert(buffer);
     writeBytes(buffer,buffer_len);
@@ -361,6 +424,8 @@ void CustomLcdDisplay::EPD_Display() {
 
 void CustomLcdDisplay::EPD_DisplayPartBaseImage() {
     int buffer_len = lcd_spi_data.buffer_len;
+    EPD_SetWindows(0, Height - 1, Width - 1, 0);
+    EPD_SetCursor(0, Height - 1);
     EPD_SendCommand(0x24);
     assert(buffer);
     writeBytes(buffer,buffer_len);
@@ -380,6 +445,12 @@ void CustomLcdDisplay::EPD_Init_Partial() {
 	read_busy();
 	
 	EPD_SetLut(WF_PARTIAL_1IN54_0);
+
+    // Ensure addressing mode + full window are restored after reset.
+    EPD_SendCommand(0x11); // data entry mode
+    EPD_SendData(0x01);
+    EPD_SetWindows(0, Height - 1, Width - 1, 0);
+    EPD_SetCursor(0, Height - 1);
 
     EPD_SendCommand(0x37); 
     EPD_SendData(0x00);  
@@ -403,9 +474,13 @@ void CustomLcdDisplay::EPD_Init_Partial() {
 }
 
 void CustomLcdDisplay::EPD_DisplayPart() {
+    // Always reset window/cursor before writing RAM, otherwise the controller
+    // may keep a stale address counter and leave a persistent blank band.
+    EPD_SetWindows(0, Height - 1, Width - 1, 0);
+    EPD_SetCursor(0, Height - 1);
     EPD_SendCommand(0x24);
     assert(buffer);
-    writeBytes(buffer,5000);
+    writeBytes(buffer, lcd_spi_data.buffer_len);
     EPD_TurnOnDisplayPart();
 }
 
