@@ -867,10 +867,12 @@ void LcdDisplay::UpdateStatusBar(bool update_all) {
 
     constexpr float kPi = 3.1415926f;
 
+    bool clock_created = false;
     auto ensure_clock = [&]() {
         if (clock_container_ != nullptr) {
             return;
         }
+        clock_created = true;
 
         lv_coord_t hres = display_ ? lv_display_get_horizontal_resolution(display_) : LV_HOR_RES;
         lv_coord_t vres = display_ ? lv_display_get_vertical_resolution(display_) : LV_VER_RES;
@@ -918,11 +920,15 @@ void LcdDisplay::UpdateStatusBar(bool update_all) {
         }
 
         clock_hour_hand_ = lv_line_create(clock_face_);
+        lv_obj_set_size(clock_hour_hand_, dial_size, dial_size);
+        lv_obj_center(clock_hour_hand_);
         lv_obj_set_style_line_width(clock_hour_hand_, 5, 0);
         lv_obj_set_style_line_color(clock_hour_hand_, current_theme_.text, 0);
         lv_obj_set_style_line_rounded(clock_hour_hand_, true, 0);
 
         clock_minute_hand_ = lv_line_create(clock_face_);
+        lv_obj_set_size(clock_minute_hand_, dial_size, dial_size);
+        lv_obj_center(clock_minute_hand_);
         lv_obj_set_style_line_width(clock_minute_hand_, 3, 0);
         lv_obj_set_style_line_color(clock_minute_hand_, current_theme_.text, 0);
         lv_obj_set_style_line_rounded(clock_minute_hand_, true, 0);
@@ -939,7 +945,7 @@ void LcdDisplay::UpdateStatusBar(bool update_all) {
     lv_obj_clear_flag(clock_container_, LV_OBJ_FLAG_HIDDEN);
 
     int minute_key = time_info.tm_hour * 60 + time_info.tm_min;
-    bool needs_update = update_all || (minute_key != clock_last_minute_);
+    bool needs_update = update_all || clock_created || (minute_key != clock_last_minute_);
     clock_last_minute_ = minute_key;
 
     if (!needs_update) {
@@ -958,8 +964,8 @@ void LcdDisplay::UpdateStatusBar(bool update_all) {
         }
         constexpr float kDegToRad = 0.0174532925f;
         float rad = degrees * kDegToRad;
-        lv_coord_t cx = lv_obj_get_width(clock_face_) / 2;
-        lv_coord_t cy = lv_obj_get_height(clock_face_) / 2;
+        lv_coord_t cx = lv_obj_get_width(hand) / 2;
+        lv_coord_t cy = lv_obj_get_height(hand) / 2;
         points[0].x = cx;
         points[0].y = cy;
         points[1].x = cx + static_cast<lv_coord_t>(length * sinf(rad));
