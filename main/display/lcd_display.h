@@ -40,12 +40,9 @@ protected:
     lv_obj_t* clock_container_ = nullptr;
     lv_obj_t* clock_face_ = nullptr;
     lv_obj_t* clock_label_ = nullptr;
-    lv_obj_t* clock_hour_hand_ = nullptr;
-    lv_obj_t* clock_minute_hand_ = nullptr;
-    lv_point_precise_t clock_hour_points_[2];
-    lv_point_precise_t clock_minute_points_[2];
-    int clock_radius_ = 0;
+    lv_obj_t* clock_second_lines_[60] = {nullptr};  // 60个秒针线条
     int clock_last_minute_ = -1;
+    int clock_last_second_ = -1;
 
     void SetupUI();
     virtual bool Lock(int timeout_ms = 0) override;

@@ -909,62 +909,84 @@ void LcdDisplay::UpdateStatusBar(bool update_all) {
 
         lv_coord_t hres = display_ ? lv_display_get_horizontal_resolution(display_) : LV_HOR_RES;
         lv_coord_t vres = display_ ? lv_display_get_vertical_resolution(display_) : LV_VER_RES;
-        lv_coord_t dial_size = (hres < vres ? hres : vres) * 7 / 10;
-        if (dial_size <= 0) {
-            dial_size = 120;
-        }
-
+        
+        // 创建全屏容器
         clock_container_ = lv_obj_create(content_);
         lv_obj_clear_flag(clock_container_, LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_add_flag(clock_container_, LV_OBJ_FLAG_IGNORE_LAYOUT);
         lv_obj_set_style_bg_opa(clock_container_, LV_OPA_TRANSP, 0);
         lv_obj_set_style_border_width(clock_container_, 0, 0);
-        lv_obj_set_size(clock_container_, dial_size, dial_size + fonts_.text_font->line_height + 8);
+        lv_obj_set_size(clock_container_, hres, vres);
         lv_obj_center(clock_container_);
 
+        // 创建透明背景
         clock_face_ = lv_obj_create(clock_container_);
-        lv_obj_set_style_bg_color(clock_face_, current_theme_.chat_background, 0);
-        lv_obj_set_style_border_color(clock_face_, current_theme_.border, 0);
-        lv_obj_set_style_border_width(clock_face_, 2, 0);
-        lv_obj_set_style_radius(clock_face_, dial_size / 2, 0);
-        lv_obj_set_size(clock_face_, dial_size, dial_size);
+        lv_obj_set_style_bg_opa(clock_face_, LV_OPA_TRANSP, 0);
+        lv_obj_set_style_border_width(clock_face_, 0, 0);
+        lv_obj_set_size(clock_face_, hres, vres);
         lv_obj_center(clock_face_);
         lv_obj_clear_flag(clock_face_, LV_OBJ_FLAG_SCROLLABLE);
 
+        // 创建大字体数字时钟标签，铺满屏幕
         clock_label_ = lv_label_create(clock_container_);
-        lv_obj_set_style_text_font(clock_label_, fonts_.text_font, 0);
+        // 使用emoji字体显示大号时间
+        lv_obj_set_style_text_font(clock_label_, fonts_.emoji_font, 0);
         lv_obj_set_style_text_color(clock_label_, current_theme_.text, 0);
-        lv_obj_align(clock_label_, LV_ALIGN_BOTTOM_MID, 0, 0);
+        lv_obj_center(clock_label_);
 
-        clock_radius_ = dial_size / 2 - 6;
-
-        for (int i = 0; i < 12; ++i) {
-            lv_obj_t* tick = lv_obj_create(clock_face_);
-            lv_obj_set_size(tick, 4, 4);
-            lv_obj_set_style_radius(tick, 2, 0);
-            lv_obj_set_style_bg_color(tick, current_theme_.text, 0);
-            lv_obj_set_style_border_width(tick, 0, 0);
-            lv_obj_set_style_bg_opa(tick, LV_OPA_COVER, 0);
-            lv_obj_add_flag(tick, LV_OBJ_FLAG_IGNORE_LAYOUT);
-            float rad = kPi / 6.0f * i;
-            lv_coord_t x = static_cast<lv_coord_t>((clock_radius_ - 3) * sinf(rad));
-            lv_coord_t y = static_cast<lv_coord_t>((clock_radius_ - 3) * cosf(rad));
-            lv_obj_align(tick, LV_ALIGN_CENTER, x, -y);
+        // 创建60个秒针线条，组成圆角矩形
+        lv_coord_t center_x = hres / 2;
+        lv_coord_t center_y = vres / 2;
+        
+        // 计算圆角矩形的尺寸
+        lv_coord_t rect_width = hres - 20;
+        lv_coord_t rect_height = vres - 20;
+        
+        for (int i = 0; i < 60; ++i) {
+            clock_second_lines_[i] = lv_obj_create(clock_face_);
+            lv_obj_set_style_bg_color(clock_second_lines_[i], current_theme_.text, 0);
+            lv_obj_set_style_border_width(clock_second_lines_[i], 0, 0);
+            lv_obj_set_style_radius(clock_second_lines_[i], 0, 0);
+            lv_obj_add_flag(clock_second_lines_[i], LV_OBJ_FLAG_IGNORE_LAYOUT);
+            
+            // 计算位置：将60个刻度分布在圆角矩形周边
+            float angle = (i / 60.0f) * 2.0f * kPi;
+            
+            // 计算在圆角矩形边缘的位置
+            float cos_a = cosf(angle);
+            float sin_a = sinf(angle);
+            
+            lv_coord_t x, y;
+            float half_w = rect_width / 2.0f;
+            float half_h = rect_height / 2.0f;
+            
+            // 根据角度确定在矩形的哪条边
+            float abs_cos = cos_a > 0 ? cos_a : -cos_a;
+            float abs_sin = sin_a > 0 ? sin_a : -sin_a;
+            
+            if (abs_cos * half_h > abs_sin * half_w) {
+                // 在左右边
+                x = center_x + (cos_a > 0 ? half_w : -half_w);
+                y = center_y - sin_a * half_w / abs_cos;
+            } else {
+                // 在上下边
+                x = center_x + cos_a * half_h / abs_sin;
+                y = center_y - (sin_a > 0 ? half_h : -half_h);
+            }
+            
+            // 设置线条尺寸和位置（从中心指向边缘的线条）
+            lv_coord_t line_length = 30;  // 线条长度
+            lv_obj_set_size(clock_second_lines_[i], 2, line_length);
+            
+            // 计算旋转角度
+            int rotation_angle = static_cast<int>((angle * 1800.0f / kPi)) % 3600;
+            lv_obj_set_style_transform_rotation(clock_second_lines_[i], rotation_angle, 0);
+            
+            lv_obj_set_pos(clock_second_lines_[i], x - 1, y - line_length / 2);
+            
+            // 初始透明度很低
+            lv_obj_set_style_bg_opa(clock_second_lines_[i], LV_OPA_10, 0);
         }
-
-        clock_hour_hand_ = lv_line_create(clock_face_);
-        lv_obj_set_size(clock_hour_hand_, dial_size, dial_size);
-        lv_obj_center(clock_hour_hand_);
-        lv_obj_set_style_line_width(clock_hour_hand_, 5, 0);
-        lv_obj_set_style_line_color(clock_hour_hand_, current_theme_.text, 0);
-        lv_obj_set_style_line_rounded(clock_hour_hand_, true, 0);
-
-        clock_minute_hand_ = lv_line_create(clock_face_);
-        lv_obj_set_size(clock_minute_hand_, dial_size, dial_size);
-        lv_obj_center(clock_minute_hand_);
-        lv_obj_set_style_line_width(clock_minute_hand_, 3, 0);
-        lv_obj_set_style_line_color(clock_minute_hand_, current_theme_.text, 0);
-        lv_obj_set_style_line_rounded(clock_minute_hand_, true, 0);
 
         lv_obj_move_foreground(clock_container_);
     };
@@ -980,38 +1002,51 @@ void LcdDisplay::UpdateStatusBar(bool update_all) {
     lv_obj_clear_flag(clock_container_, LV_OBJ_FLAG_HIDDEN);
 
     int minute_key = time_info.tm_hour * 60 + time_info.tm_min;
-    bool needs_update = update_all || clock_created || (minute_key != clock_last_minute_);
+    bool needs_minute_update = update_all || clock_created || (minute_key != clock_last_minute_);
     clock_last_minute_ = minute_key;
+    
+    int current_second = time_info.tm_sec;
+    bool needs_second_update = update_all || clock_created || (current_second != clock_last_second_);
+    clock_last_second_ = current_second;
 
-    if (!needs_update) {
-        return;
-    }
-
-    if (clock_label_ != nullptr) {
+    // 更新数字时钟
+    if (needs_minute_update && clock_label_ != nullptr) {
         char time_text[8];
         strftime(time_text, sizeof(time_text), "%H:%M", &time_info);
         lv_label_set_text(clock_label_, time_text);
     }
-
-    auto set_hand = [&](lv_obj_t* hand, float degrees, int length, lv_point_precise_t* points) {
-        if (hand == nullptr || length <= 0) {
-            return;
+    
+    // 更新秒针效果
+    if (needs_second_update) {
+        for (int i = 0; i < 60; ++i) {
+            if (clock_second_lines_[i] == nullptr) continue;
+            
+            if (i == current_second) {
+                // 当前秒针：加粗、不透明
+                lv_obj_set_width(clock_second_lines_[i], 4);
+                lv_obj_set_style_bg_opa(clock_second_lines_[i], LV_OPA_COVER, 0);
+            } else {
+                // 计算渐隐效果：离当前秒针越远越透明
+                int diff = (i - current_second + 60) % 60;
+                if (diff > 30) diff = 60 - diff;  // 取较小的差值
+                
+                lv_opa_t opacity;
+                if (diff <= 5) {
+                    // 最近5秒：渐隐
+                    opacity = LV_OPA_COVER - (diff * 40);
+                } else if (diff <= 15) {
+                    // 中等距离：较淡
+                    opacity = LV_OPA_30 - ((diff - 5) * 2);
+                } else {
+                    // 远距离：非常淡或不可见
+                    opacity = LV_OPA_10;
+                }
+                
+                lv_obj_set_width(clock_second_lines_[i], 2);
+                lv_obj_set_style_bg_opa(clock_second_lines_[i], opacity, 0);
+            }
         }
-        constexpr float kDegToRad = 0.0174532925f;
-        float rad = degrees * kDegToRad;
-        lv_coord_t cx = lv_obj_get_width(hand) / 2;
-        lv_coord_t cy = lv_obj_get_height(hand) / 2;
-        points[0].x = cx;
-        points[0].y = cy;
-        points[1].x = cx + static_cast<lv_coord_t>(length * sinf(rad));
-        points[1].y = cy - static_cast<lv_coord_t>(length * cosf(rad));
-        lv_line_set_points(hand, points, 2);
-    };
-
-    set_hand(clock_hour_hand_, ((time_info.tm_hour % 12) + time_info.tm_min / 60.0f) * 30.0f,
-        clock_radius_ * 3 / 5, clock_hour_points_);
-    set_hand(clock_minute_hand_, (time_info.tm_min + time_info.tm_sec / 60.0f) * 6.0f,
-        clock_radius_ * 4 / 5, clock_minute_points_);
+    }
 }
 
 void LcdDisplay::SetEmotion(const char* emotion) {
@@ -1275,25 +1310,12 @@ void LcdDisplay::SetTheme(const std::string& theme_name) {
     }
     
     if (clock_face_ != nullptr) {
-        lv_obj_set_style_bg_color(clock_face_, current_theme_.chat_background, 0);
-        lv_obj_set_style_border_color(clock_face_, current_theme_.border, 0);
-
-        uint32_t tick_count = lv_obj_get_child_cnt(clock_face_);
-        for (uint32_t i = 0; i < tick_count; ++i) {
-            lv_obj_t* child = lv_obj_get_child(clock_face_, i);
-            if (child == nullptr || child == clock_hour_hand_ || child == clock_minute_hand_) {
-                continue;
+        // 更新秒针线条颜色
+        for (int i = 0; i < 60; ++i) {
+            if (clock_second_lines_[i] != nullptr) {
+                lv_obj_set_style_bg_color(clock_second_lines_[i], current_theme_.text, 0);
             }
-            lv_obj_set_style_bg_color(child, current_theme_.text, 0);
         }
-    }
-
-    if (clock_hour_hand_ != nullptr) {
-        lv_obj_set_style_line_color(clock_hour_hand_, current_theme_.text, 0);
-    }
-
-    if (clock_minute_hand_ != nullptr) {
-        lv_obj_set_style_line_color(clock_minute_hand_, current_theme_.text, 0);
     }
 
     if (clock_label_ != nullptr) {
