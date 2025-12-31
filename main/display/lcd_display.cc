@@ -943,12 +943,25 @@ void LcdDisplay::UpdateStatusBar(bool update_all) {
         // 让时间数字更大更醒目
         lv_obj_set_style_transform_scale(clock_label_, 300, 0);  // 放大3倍
 
-        // 创建60个秒针线条，均匀分布在圆形边缘
+        // 创建60个秒针线条，排列成圆角矩形（倒角20px）
         lv_coord_t center_x = hres / 2;
         lv_coord_t center_y = vres / 2;
         
-        // 计算圆形半径（使用屏幕较小边的90%）
-        lv_coord_t radius = ((hres < vres ? hres : vres) * 9 / 10) / 2;
+        // 圆角矩形参数（10px边距）
+        lv_coord_t margin = 10;
+        lv_coord_t corner_radius = 20;
+        
+        // 计算矩形边界（绝对坐标）
+        lv_coord_t left = margin;
+        lv_coord_t right = hres - margin;
+        lv_coord_t top = margin;
+        lv_coord_t bottom = vres - margin;
+        
+        // 计算直线段长度和圆角弧长
+        float straight_width = (right - left) - 2 * corner_radius;   // 顶边和底边的直线长度
+        float straight_height = (bottom - top) - 2 * corner_radius;  // 左边和右边的直线长度
+        float corner_arc = kPi * corner_radius / 2;  // 每个圆角的弧长
+        float total_perimeter = 2 * straight_width + 2 * straight_height + 4 * corner_arc;
         
         for (int i = 0; i < 60; ++i) {
             clock_second_lines_[i] = lv_obj_create(clock_face_);
@@ -957,34 +970,81 @@ void LcdDisplay::UpdateStatusBar(bool update_all) {
             lv_obj_set_style_radius(clock_second_lines_[i], 1, 0);
             lv_obj_add_flag(clock_second_lines_[i], LV_OBJ_FLAG_IGNORE_LAYOUT);
             
-            // 计算角度（从12点方向开始，顺时针）
-            float angle = (i / 60.0f) * 2.0f * kPi - kPi / 2;  // -π/2 让0秒从顶部开始
-            float cos_a = cosf(angle);
-            float sin_a = sinf(angle);
+            // 计算当前点在周长上的距离
+            float distance = (i / 60.0f) * total_perimeter;
+            float pos_x = 0, pos_y = 0;
             
-            // 线条长度（从外圈向内）
+            // 按8个区段计算位置（从顶边中心开始，顺时针）
+            float half_straight_width = straight_width / 2;
+            
+            if (distance < half_straight_width) {
+                // 顶边右半段
+                pos_x = center_x + distance;
+                pos_y = top;
+            } else if (distance < half_straight_width + corner_arc) {
+                // 右上圆角
+                float arc_dist = distance - half_straight_width;
+                float angle = (arc_dist / corner_arc) * (kPi / 2);
+                pos_x = right - corner_radius + corner_radius * cosf(angle);
+                pos_y = top + corner_radius - corner_radius * sinf(angle);
+            } else if (distance < half_straight_width + corner_arc + straight_height) {
+                // 右边
+                float edge_dist = distance - half_straight_width - corner_arc;
+                pos_x = right;
+                pos_y = top + corner_radius + edge_dist;
+            } else if (distance < half_straight_width + corner_arc + straight_height + corner_arc) {
+                // 右下圆角
+                float arc_dist = distance - half_straight_width - corner_arc - straight_height;
+                float angle = (arc_dist / corner_arc) * (kPi / 2);
+                pos_x = right - corner_radius + corner_radius * sinf(angle);
+                pos_y = bottom - corner_radius + corner_radius * cosf(angle);
+            } else if (distance < half_straight_width + corner_arc + straight_height + corner_arc + straight_width) {
+                // 底边（从右到左）
+                float edge_dist = distance - half_straight_width - corner_arc - straight_height - corner_arc;
+                pos_x = right - corner_radius - edge_dist;
+                pos_y = bottom;
+            } else if (distance < half_straight_width + corner_arc + straight_height + corner_arc + straight_width + corner_arc) {
+                // 左下圆角
+                float arc_dist = distance - half_straight_width - corner_arc - straight_height - corner_arc - straight_width;
+                float angle = (arc_dist / corner_arc) * (kPi / 2);
+                pos_x = left + corner_radius - corner_radius * cosf(angle);
+                pos_y = bottom - corner_radius + corner_radius * sinf(angle);
+            } else if (distance < half_straight_width + corner_arc + straight_height + corner_arc + straight_width + corner_arc + straight_height) {
+                // 左边（从下到上）
+                float edge_dist = distance - half_straight_width - corner_arc - straight_height - corner_arc - straight_width - corner_arc;
+                pos_x = left;
+                pos_y = bottom - corner_radius - edge_dist;
+            } else if (distance < half_straight_width + corner_arc + straight_height + corner_arc + straight_width + corner_arc + straight_height + corner_arc) {
+                // 左上圆角
+                float arc_dist = distance - half_straight_width - corner_arc - straight_height - corner_arc - straight_width - corner_arc - straight_height;
+                float angle = (arc_dist / corner_arc) * (kPi / 2);
+                pos_x = left + corner_radius - corner_radius * sinf(angle);
+                pos_y = top + corner_radius - corner_radius * cosf(angle);
+            } else {
+                // 顶边左半段（回到起点）
+                float edge_dist = distance - half_straight_width - corner_arc - straight_height - corner_arc - straight_width - corner_arc - straight_height - corner_arc;
+                pos_x = left + corner_radius + edge_dist;
+                pos_y = top;
+            }
+            
+            // 线条尺寸
             lv_coord_t line_length = 25;
             lv_coord_t line_width = 2;
-            
-            // 计算线条外端的位置（在圆的边缘）
-            lv_coord_t outer_x = center_x + static_cast<lv_coord_t>(radius * cos_a);
-            lv_coord_t outer_y = center_y + static_cast<lv_coord_t>(radius * sin_a);
-            
-            // 计算线条内端的位置
-            lv_coord_t inner_x = center_x + static_cast<lv_coord_t>((radius - line_length) * cos_a);
-            lv_coord_t inner_y = center_y + static_cast<lv_coord_t>((radius - line_length) * sin_a);
-            
-            // 设置线条为竖直方向
             lv_obj_set_size(clock_second_lines_[i], line_width, line_length);
             
-            // 计算旋转角度（LVGL使用0.1度为单位）
-            int rotation_angle = static_cast<int>((angle + kPi / 2) * 1800.0f / kPi);
+            // 计算从周边点指向中心的角度
+            float dx = center_x - pos_x;
+            float dy = center_y - pos_y;
+            float radial_angle = atan2f(dy, dx);
+            
+            // 计算旋转角度（LVGL使用0.1度为单位，线条默认是垂直的需要加90度）
+            int rotation_angle = static_cast<int>((radial_angle + kPi / 2) * 1800.0f / kPi);
             lv_obj_set_style_transform_rotation(clock_second_lines_[i], rotation_angle, 0);
             
-            // 设置位置（使用线条中心点）
-            lv_coord_t center_line_x = (outer_x + inner_x) / 2;
-            lv_coord_t center_line_y = (outer_y + inner_y) / 2;
-            lv_obj_set_pos(clock_second_lines_[i], center_line_x - line_width / 2, center_line_y - line_length / 2);
+            // 设置位置（考虑线条宽度和长度的偏移）
+            lv_obj_set_pos(clock_second_lines_[i], 
+                          static_cast<lv_coord_t>(pos_x) - line_width / 2, 
+                          static_cast<lv_coord_t>(pos_y) - line_length / 2);
             
             // 所有秒针都显示，墨水屏需要较高对比度才能看到
             lv_obj_set_style_bg_opa(clock_second_lines_[i], LV_OPA_70, 0);
