@@ -958,16 +958,18 @@ void LcdDisplay::UpdateStatusBar(bool update_all) {
         lv_obj_set_pos(clock_face_, 0, 0);
         lv_obj_clear_flag(clock_face_, LV_OBJ_FLAG_SCROLLABLE);
 
-        // 创建大字体数字时钟标签，铺满屏幕
+        // 创建数字时钟标签 - 使用text_font因为emoji_font不支持数字
         clock_label_ = lv_label_create(clock_container_);
-        // 使用emoji字体显示大号时间，并设置更大的字体大小
-        lv_obj_set_style_text_font(clock_label_, fonts_.emoji_font, 0);
+        lv_obj_set_style_text_font(clock_label_, fonts_.text_font, 0);
         lv_obj_set_style_text_color(clock_label_, current_theme_.text, 0);
-        // 设置初始文本以便正确居中
+        lv_obj_set_style_bg_opa(clock_label_, LV_OPA_TRANSP, 0);
+        lv_obj_set_style_text_opa(clock_label_, LV_OPA_COVER, 0);
+        lv_obj_clear_flag(clock_label_, LV_OBJ_FLAG_HIDDEN);
         lv_label_set_text(clock_label_, "00:00");
+        // 放大8倍以便在200x200屏幕上清晰可见
+        lv_obj_set_style_transform_scale(clock_label_, 800, 0);
         lv_obj_center(clock_label_);
-        // 让时间数字更大更醒目
-        lv_obj_set_style_transform_scale(clock_label_, 300, 0);  // 放大3倍
+        lv_obj_move_foreground(clock_label_);
 
         // 创建60个秒针线条，排列成圆角矩形（倒角20px）
         lv_coord_t center_x = clock_w / 2;
