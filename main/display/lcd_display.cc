@@ -915,27 +915,38 @@ void LcdDisplay::UpdateStatusBar(bool update_all) {
         lv_coord_t hres = display_ ? lv_display_get_horizontal_resolution(display_) : LV_HOR_RES;
         lv_coord_t vres = display_ ? lv_display_get_vertical_resolution(display_) : LV_VER_RES;
 
-        // Root cause of the consistent ~10px vertical shift:
-        // The clock visuals are designed with a fixed margin from the container edges, and
-        // the UI's status bar height effectively shifts the perceived vertical center.
-        // Use half of the status bar height (computed from layout) instead of hard-coding.
+        // Place the clock in the same "content inner box" that normal UI widgets use.
+        // This avoids fragile heuristics (e.g. status_bar height) and stays stable even
+        // when the status bar is hidden/shown or when content padding changes.
         lv_coord_t y_offset = 0;
-        if (status_bar_ != nullptr) {
-            lv_obj_update_layout(status_bar_);
-            y_offset = lv_obj_get_height(status_bar_) / 2;
+        lv_coord_t clock_w = hres;
+        lv_coord_t clock_h = vres;
+        if (content_ != nullptr) {
+            lv_obj_update_layout(container_);
+            lv_obj_update_layout(content_);
+            const lv_coord_t content_y = lv_obj_get_y(content_);
+            const lv_coord_t content_h = lv_obj_get_height(content_);
+            const lv_coord_t pad_top = lv_obj_get_style_pad_top(content_, 0);
+            const lv_coord_t pad_bottom = lv_obj_get_style_pad_bottom(content_, 0);
+            y_offset = content_y + pad_top;
+            clock_h = content_h - pad_top - pad_bottom;
+            if (clock_h <= 0) {
+                clock_h = vres;
+                y_offset = 0;
+            }
         }
 
         // 获取screen，直接在screen上创建时钟容器，避免受任何布局影响
         auto screen = lv_screen_active();
         
-        // 创建全屏容器（直接放在screen上，避免受布局影响）
+        // 创建容器（直接放在screen上，但使用 content 的内边距作为偏移基准）
         clock_container_ = lv_obj_create(screen);
         lv_obj_clear_flag(clock_container_, LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_add_flag(clock_container_, LV_OBJ_FLAG_IGNORE_LAYOUT);
         lv_obj_set_style_bg_opa(clock_container_, LV_OPA_TRANSP, 0);
         lv_obj_set_style_border_width(clock_container_, 0, 0);
         lv_obj_set_style_pad_all(clock_container_, 0, 0);
-        lv_obj_set_size(clock_container_, hres, vres);
+        lv_obj_set_size(clock_container_, clock_w, clock_h);
         lv_obj_set_pos(clock_container_, 0, y_offset);
 
         // 创建透明背景
@@ -943,7 +954,7 @@ void LcdDisplay::UpdateStatusBar(bool update_all) {
         lv_obj_set_style_bg_opa(clock_face_, LV_OPA_TRANSP, 0);
         lv_obj_set_style_border_width(clock_face_, 0, 0);
         lv_obj_set_style_pad_all(clock_face_, 0, 0);
-        lv_obj_set_size(clock_face_, hres, vres);
+        lv_obj_set_size(clock_face_, clock_w, clock_h);
         lv_obj_set_pos(clock_face_, 0, 0);
         lv_obj_clear_flag(clock_face_, LV_OBJ_FLAG_SCROLLABLE);
 
@@ -959,18 +970,19 @@ void LcdDisplay::UpdateStatusBar(bool update_all) {
         lv_obj_set_style_transform_scale(clock_label_, 300, 0);  // 放大3倍
 
         // 创建60个秒针线条，排列成圆角矩形（倒角20px）
-        lv_coord_t center_x = hres / 2;
-        lv_coord_t center_y = vres / 2;
+        lv_coord_t center_x = clock_w / 2;
+        lv_coord_t center_y = clock_h / 2;
         
-        // 圆角矩形参数（10px边距）
-        lv_coord_t margin = 10;
+        // Rounded-rectangle dial parameters.
+        // Expand the dial radius by 5px by reducing the margin.
+        lv_coord_t margin = 5;
         lv_coord_t corner_radius = 20;
         
         // 矩形边界
         lv_coord_t left = margin;
-        lv_coord_t right = hres - margin;
+        lv_coord_t right = clock_w - margin;
         lv_coord_t top = margin;
-        lv_coord_t bottom = vres - margin;
+        lv_coord_t bottom = clock_h - margin;
         
         // 计算周长
         lv_coord_t width = right - left;
@@ -1136,18 +1148,18 @@ void LcdDisplay::UpdateStatusBar(bool update_all) {
                 float fade = (diff - 0.5f) / 4.5f;  // 0.0 -> 1.0
                 opacity = LV_OPA_90 - static_cast<lv_opa_t>(fade * 30);  // 90% -> 60%
                 width = (fade < 0.5f) ? 4 : ((fade < 0.75f) ? 3 : 2);
-                length = 18 - static_cast<lv_coord_t>(fade * 10);  // 18 -> 8
+                length = 18 - static_cast<lv_coord_t>(fade * 8);  // 18 -> 10
             } else if (diff <= 15.0f) {
                 // 15秒内：继续弱化但保持墨水屏可见
                 opacity = LV_OPA_60;
                 width = 2;
-                float fade = (diff - 5.0f) / 10.0f;
-                length = 8 - static_cast<lv_coord_t>(fade * 3);  // 8 -> 5
+                // Weakened tick length should stay at 10px.
+                length = 10;
             } else {
                 // 更早扫过的或未扫到的：最弱但仍可见（墨水屏最低阈值）
                 opacity = LV_OPA_60;
                 width = 2;
-                length = 5;  // 最短长度5
+                length = 10;
             }
             
             lv_obj_set_width(clock_second_lines_[i], width);

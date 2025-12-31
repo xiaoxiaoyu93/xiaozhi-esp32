@@ -351,7 +351,7 @@ void Application::Start() {
     audio_service_.SetCallbacks(callbacks);
 
     /* Start the clock timer to update the status bar */
-    esp_timer_start_periodic(clock_timer_handle_, 250000);  // 250ms 刷新频率，平衡流畅度和性能
+    esp_timer_start_periodic(clock_timer_handle_, 500000);  // 500ms 刷新频率，平衡流畅度和性能
 
     /* Wait for the network to be ready */
     board.StartNetwork();
@@ -515,7 +515,7 @@ void Application::OnClockTimer() {
     display->UpdateStatusBar();
 
     // Print the debug info every 10 seconds
-    if (clock_ticks_ % 10 == 0) {
+    if (clock_ticks_ % 20 == 0) {
         // SystemInfo::PrintTaskCpuUsage(pdMS_TO_TICKS(1000));
         // SystemInfo::PrintTaskList();
         SystemInfo::PrintHeapStats();
