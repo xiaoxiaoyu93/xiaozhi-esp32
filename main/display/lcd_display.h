@@ -37,6 +37,15 @@ protected:
 
     DisplayFonts fonts_;
     ThemeColors current_theme_;
+    lv_obj_t* clock_container_ = nullptr;
+    lv_obj_t* clock_face_ = nullptr;
+    lv_obj_t* clock_label_ = nullptr;
+    lv_obj_t* clock_hour_hand_ = nullptr;
+    lv_obj_t* clock_minute_hand_ = nullptr;
+    lv_point_precise_t clock_hour_points_[2];
+    lv_point_precise_t clock_minute_points_[2];
+    int clock_radius_ = 0;
+    int clock_last_minute_ = -1;
 
     void SetupUI();
     virtual bool Lock(int timeout_ms = 0) override;
@@ -57,6 +66,7 @@ public:
 
     // Add theme switching function
     virtual void SetTheme(const std::string& theme_name) override;
+    virtual void UpdateStatusBar(bool update_all = false) override;
 };
 
 // RGB LCD显示器

@@ -2,6 +2,8 @@
 
 #include <vector>
 #include <algorithm>
+#include <cmath>
+#include <ctime>
 #include <font_awesome_symbols.h>
 #include <esp_log.h>
 #include <esp_err.h>
@@ -12,6 +14,7 @@
 #include "settings.h"
 
 #include "board.h"
+#include "application.h"
 
 #define TAG "LcdDisplay"
 
@@ -839,6 +842,137 @@ void LcdDisplay::SetPreviewImage(const lv_img_dsc_t* img_dsc) {
 }
 #endif
 
+void LcdDisplay::UpdateStatusBar(bool update_all) {
+    Display::UpdateStatusBar(update_all);
+
+    DisplayLockGuard lock(this);
+    if (content_ == nullptr) {
+        return;
+    }
+
+    auto& app = Application::GetInstance();
+    if (app.GetDeviceState() != kDeviceStateIdle) {
+        clock_last_minute_ = -1;
+        if (clock_container_ != nullptr) {
+            lv_obj_add_flag(clock_container_, LV_OBJ_FLAG_HIDDEN);
+        }
+        return;
+    }
+
+    time_t now = time(nullptr);
+    struct tm time_info {};
+    if (localtime_r(&now, &time_info) == nullptr || time_info.tm_year < 2025 - 1900) {
+        return;
+    }
+
+    constexpr float kPi = 3.1415926f;
+
+    auto ensure_clock = [&]() {
+        if (clock_container_ != nullptr) {
+            return;
+        }
+
+        lv_coord_t hres = display_ ? lv_display_get_horizontal_resolution(display_) : LV_HOR_RES;
+        lv_coord_t vres = display_ ? lv_display_get_vertical_resolution(display_) : LV_VER_RES;
+        lv_coord_t dial_size = (hres < vres ? hres : vres) * 7 / 10;
+        if (dial_size <= 0) {
+            dial_size = 120;
+        }
+
+        clock_container_ = lv_obj_create(content_);
+        lv_obj_clear_flag(clock_container_, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_add_flag(clock_container_, LV_OBJ_FLAG_IGNORE_LAYOUT);
+        lv_obj_set_style_bg_opa(clock_container_, LV_OPA_TRANSP, 0);
+        lv_obj_set_style_border_width(clock_container_, 0, 0);
+        lv_obj_set_size(clock_container_, dial_size, dial_size + fonts_.text_font->line_height + 8);
+        lv_obj_center(clock_container_);
+
+        clock_face_ = lv_obj_create(clock_container_);
+        lv_obj_set_style_bg_color(clock_face_, current_theme_.chat_background, 0);
+        lv_obj_set_style_border_color(clock_face_, current_theme_.border, 0);
+        lv_obj_set_style_border_width(clock_face_, 2, 0);
+        lv_obj_set_style_radius(clock_face_, dial_size / 2, 0);
+        lv_obj_set_size(clock_face_, dial_size, dial_size);
+        lv_obj_center(clock_face_);
+        lv_obj_clear_flag(clock_face_, LV_OBJ_FLAG_SCROLLABLE);
+
+        clock_label_ = lv_label_create(clock_container_);
+        lv_obj_set_style_text_font(clock_label_, fonts_.text_font, 0);
+        lv_obj_set_style_text_color(clock_label_, current_theme_.text, 0);
+        lv_obj_align(clock_label_, LV_ALIGN_BOTTOM_MID, 0, 0);
+
+        clock_radius_ = dial_size / 2 - 6;
+
+        for (int i = 0; i < 12; ++i) {
+            lv_obj_t* tick = lv_obj_create(clock_face_);
+            lv_obj_set_size(tick, 4, 4);
+            lv_obj_set_style_radius(tick, 2, 0);
+            lv_obj_set_style_bg_color(tick, current_theme_.text, 0);
+            lv_obj_set_style_border_width(tick, 0, 0);
+            lv_obj_set_style_bg_opa(tick, LV_OPA_COVER, 0);
+            lv_obj_add_flag(tick, LV_OBJ_FLAG_IGNORE_LAYOUT);
+            float rad = kPi / 6.0f * i;
+            lv_coord_t x = static_cast<lv_coord_t>((clock_radius_ - 3) * sinf(rad));
+            lv_coord_t y = static_cast<lv_coord_t>((clock_radius_ - 3) * cosf(rad));
+            lv_obj_align(tick, LV_ALIGN_CENTER, x, -y);
+        }
+
+        clock_hour_hand_ = lv_line_create(clock_face_);
+        lv_obj_set_style_line_width(clock_hour_hand_, 5, 0);
+        lv_obj_set_style_line_color(clock_hour_hand_, current_theme_.text, 0);
+        lv_obj_set_style_line_rounded(clock_hour_hand_, true, 0);
+
+        clock_minute_hand_ = lv_line_create(clock_face_);
+        lv_obj_set_style_line_width(clock_minute_hand_, 3, 0);
+        lv_obj_set_style_line_color(clock_minute_hand_, current_theme_.text, 0);
+        lv_obj_set_style_line_rounded(clock_minute_hand_, true, 0);
+
+        lv_obj_move_foreground(clock_container_);
+    };
+
+    ensure_clock();
+
+    if (clock_container_ == nullptr || clock_face_ == nullptr) {
+        return;
+    }
+
+    lv_obj_clear_flag(clock_container_, LV_OBJ_FLAG_HIDDEN);
+
+    int minute_key = time_info.tm_hour * 60 + time_info.tm_min;
+    bool needs_update = update_all || (minute_key != clock_last_minute_);
+    clock_last_minute_ = minute_key;
+
+    if (!needs_update) {
+        return;
+    }
+
+    if (clock_label_ != nullptr) {
+        char time_text[8];
+        strftime(time_text, sizeof(time_text), "%H:%M", &time_info);
+        lv_label_set_text(clock_label_, time_text);
+    }
+
+    auto set_hand = [&](lv_obj_t* hand, float degrees, int length, lv_point_precise_t* points) {
+        if (hand == nullptr || length <= 0) {
+            return;
+        }
+        constexpr float kDegToRad = 0.0174532925f;
+        float rad = degrees * kDegToRad;
+        lv_coord_t cx = lv_obj_get_width(clock_face_) / 2;
+        lv_coord_t cy = lv_obj_get_height(clock_face_) / 2;
+        points[0].x = cx;
+        points[0].y = cy;
+        points[1].x = cx + static_cast<lv_coord_t>(length * sinf(rad));
+        points[1].y = cy - static_cast<lv_coord_t>(length * cosf(rad));
+        lv_line_set_points(hand, points, 2);
+    };
+
+    set_hand(clock_hour_hand_, ((time_info.tm_hour % 12) + time_info.tm_min / 60.0f) * 30.0f,
+        clock_radius_ * 3 / 5, clock_hour_points_);
+    set_hand(clock_minute_hand_, (time_info.tm_min + time_info.tm_sec / 60.0f) * 6.0f,
+        clock_radius_ * 4 / 5, clock_minute_points_);
+}
+
 void LcdDisplay::SetEmotion(const char* emotion) {
     struct Emotion {
         const char* icon;
@@ -1099,6 +1233,32 @@ void LcdDisplay::SetTheme(const std::string& theme_name) {
 #endif
     }
     
+    if (clock_face_ != nullptr) {
+        lv_obj_set_style_bg_color(clock_face_, current_theme_.chat_background, 0);
+        lv_obj_set_style_border_color(clock_face_, current_theme_.border, 0);
+
+        uint32_t tick_count = lv_obj_get_child_cnt(clock_face_);
+        for (uint32_t i = 0; i < tick_count; ++i) {
+            lv_obj_t* child = lv_obj_get_child(clock_face_, i);
+            if (child == nullptr || child == clock_hour_hand_ || child == clock_minute_hand_) {
+                continue;
+            }
+            lv_obj_set_style_bg_color(child, current_theme_.text, 0);
+        }
+    }
+
+    if (clock_hour_hand_ != nullptr) {
+        lv_obj_set_style_line_color(clock_hour_hand_, current_theme_.text, 0);
+    }
+
+    if (clock_minute_hand_ != nullptr) {
+        lv_obj_set_style_line_color(clock_minute_hand_, current_theme_.text, 0);
+    }
+
+    if (clock_label_ != nullptr) {
+        lv_obj_set_style_text_color(clock_label_, current_theme_.text, 0);
+    }
+
     // Update low battery popup
     if (low_battery_popup_ != nullptr) {
         lv_obj_set_style_bg_color(low_battery_popup_, current_theme_.low_battery, 0);
