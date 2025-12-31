@@ -981,8 +981,8 @@ void LcdDisplay::UpdateStatusBar(bool update_all) {
             lv_coord_t center_line_y = (outer_y + inner_y) / 2;
             lv_obj_set_pos(clock_second_lines_[i], center_line_x - line_width / 2, center_line_y - line_length / 2);
             
-            // 所有秒针都显示，但透明度较低
-            lv_obj_set_style_bg_opa(clock_second_lines_[i], LV_OPA_30, 0);
+            // 所有秒针都显示，墨水屏需要较高对比度才能看到
+            lv_obj_set_style_bg_opa(clock_second_lines_[i], LV_OPA_70, 0);
         }
 
         lv_obj_move_foreground(clock_container_);
@@ -1013,38 +1013,45 @@ void LcdDisplay::UpdateStatusBar(bool update_all) {
         lv_label_set_text(clock_label_, time_text);
     }
     
-    // 更新秒针效果 - 所有秒针都显示，当前秒针加粗高亮，其他秒针根据距离渐隐
+    // 更新秒针效果 - 墨水屏优化：使用粗细和长度共同表现强弱效果
     if (needs_second_update) {
         for (int i = 0; i < 60; ++i) {
             if (clock_second_lines_[i] == nullptr) continue;
             
             if (i == current_second) {
-                // 当前秒针：加粗、完全不透明
-                lv_obj_set_width(clock_second_lines_[i], 4);
+                // 当前秒针：最粗、最长、完全不透明
+                lv_obj_set_width(clock_second_lines_[i], 5);
+                lv_obj_set_height(clock_second_lines_[i], 35);  // 最长
                 lv_obj_set_style_bg_opa(clock_second_lines_[i], LV_OPA_COVER, 0);
             } else {
+                // 其他秒针：根据距离调整粗细、长度和透明度
                 // 计算与当前秒针的距离（顺时针方向）
                 int diff = (i - current_second + 60) % 60;
                 
                 lv_opa_t opacity;
                 lv_coord_t width;
+                lv_coord_t length;
                 
-                if (diff <= 3 || diff >= 57) {
-                    // 最近3秒：明显可见
-                    int dist = (diff <= 3) ? diff : (60 - diff);
-                    opacity = LV_OPA_80 - (dist * 15);
+                if (diff <= 5 || diff >= 55) {
+                    // 最近5秒：较粗、较长、较亮
+                    int dist = (diff <= 5) ? diff : (60 - diff);
+                    opacity = LV_OPA_90 - (dist * 5);  // 90-65%
                     width = 3;
-                } else if (diff <= 10 || diff >= 50) {
-                    // 10秒内：中等可见
-                    opacity = LV_OPA_50;
+                    length = 30 - dist;  // 30-25
+                } else if (diff <= 15 || diff >= 45) {
+                    // 15秒内：中等粗细、中等长度、中等亮度
+                    opacity = LV_OPA_70;  // 70%
                     width = 2;
+                    length = 22;
                 } else {
-                    // 其他：始终可见但很淡
-                    opacity = LV_OPA_30;
+                    // 其他：较细、较短、较淡
+                    opacity = LV_OPA_60;  // 60% - 墨水屏仍能显示
                     width = 2;
+                    length = 18;
                 }
                 
                 lv_obj_set_width(clock_second_lines_[i], width);
+                lv_obj_set_height(clock_second_lines_[i], length);
                 lv_obj_set_style_bg_opa(clock_second_lines_[i], opacity, 0);
             }
         }
