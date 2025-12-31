@@ -915,21 +915,26 @@ void LcdDisplay::UpdateStatusBar(bool update_all) {
         lv_coord_t hres = display_ ? lv_display_get_horizontal_resolution(display_) : LV_HOR_RES;
         lv_coord_t vres = display_ ? lv_display_get_vertical_resolution(display_) : LV_VER_RES;
         
-        // 创建全屏容器
-        clock_container_ = lv_obj_create(content_);
+        // 获取screen，直接在screen上创建时钟容器，避免受任何布局影响
+        auto screen = lv_screen_active();
+        
+        // 创建全屏容器（直接放在screen上，确保完全居中）
+        clock_container_ = lv_obj_create(screen);
         lv_obj_clear_flag(clock_container_, LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_add_flag(clock_container_, LV_OBJ_FLAG_IGNORE_LAYOUT);
         lv_obj_set_style_bg_opa(clock_container_, LV_OPA_TRANSP, 0);
         lv_obj_set_style_border_width(clock_container_, 0, 0);
+        lv_obj_set_style_pad_all(clock_container_, 0, 0);
         lv_obj_set_size(clock_container_, hres, vres);
-        lv_obj_center(clock_container_);
+        lv_obj_set_pos(clock_container_, 0, 0);
 
         // 创建透明背景
         clock_face_ = lv_obj_create(clock_container_);
         lv_obj_set_style_bg_opa(clock_face_, LV_OPA_TRANSP, 0);
         lv_obj_set_style_border_width(clock_face_, 0, 0);
+        lv_obj_set_style_pad_all(clock_face_, 0, 0);
         lv_obj_set_size(clock_face_, hres, vres);
-        lv_obj_center(clock_face_);
+        lv_obj_set_pos(clock_face_, 0, 0);
         lv_obj_clear_flag(clock_face_, LV_OBJ_FLAG_SCROLLABLE);
 
         // 创建大字体数字时钟标签，铺满屏幕
