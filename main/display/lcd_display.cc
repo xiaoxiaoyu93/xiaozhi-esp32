@@ -897,6 +897,11 @@ void LcdDisplay::UpdateStatusBar(bool update_all) {
     if (localtime_r(&now, &time_info) == nullptr || time_info.tm_year < 2025 - 1900) {
         return;
     }
+    
+    // 获取当前毫秒数用于平滑动画
+    struct timeval tv;
+    gettimeofday(&tv, nullptr);
+    int milliseconds = tv.tv_usec / 1000;  // 0-999ms
 
     constexpr float kPi = 3.1415926f;
 
@@ -1003,7 +1008,8 @@ void LcdDisplay::UpdateStatusBar(bool update_all) {
     clock_last_minute_ = minute_key;
     
     int current_second = time_info.tm_sec;
-    bool needs_second_update = update_all || clock_created || (current_second != clock_last_second_);
+    // 平滑动画：每次都更新（不再只在秒数变化时更新）
+    bool needs_second_update = true;
     clock_last_second_ = current_second;
 
     // 更新数字时钟
@@ -1015,44 +1021,49 @@ void LcdDisplay::UpdateStatusBar(bool update_all) {
     
     // 更新秒针效果 - 墨水屏优化：从当前秒针开始，已扫过的秒针逐渐弱化
     // 墨水屏对低透明度显示效果差，最低透明度保持在60%以上确保可见
+    // 使用毫秒实现平滑动画效果
     if (needs_second_update) {
+        // 计算精确的当前位置（包含毫秒）
+        float current_position = current_second + (milliseconds / 1000.0f);
+        
         for (int i = 0; i < 60; ++i) {
             if (clock_second_lines_[i] == nullptr) continue;
             
-            if (i == current_second) {
+            // 计算被扫过的精确时间（逆时针方向，包含毫秒）
+            float diff = current_position - i;
+            if (diff < 0) diff += 60.0f;
+            
+            lv_opa_t opacity;
+            lv_coord_t width;
+            lv_coord_t length;
+            
+            if (diff < 0.5f) {
                 // 当前秒针：最粗、最长、完全不透明
-                lv_obj_set_width(clock_second_lines_[i], 5);
-                lv_obj_set_height(clock_second_lines_[i], 20);  // 最长
-                lv_obj_set_style_bg_opa(clock_second_lines_[i], LV_OPA_COVER, 0);
+                opacity = LV_OPA_COVER;
+                width = 5;
+                length = 20;
+            } else if (diff <= 5.0f) {
+                // 刚被扫过的5秒：逐渐弱化（平滑渐变）
+                float fade = (diff - 0.5f) / 4.5f;  // 0.0 -> 1.0
+                opacity = LV_OPA_90 - static_cast<lv_opa_t>(fade * 30);  // 90% -> 60%
+                width = (fade < 0.5f) ? 4 : ((fade < 0.75f) ? 3 : 2);
+                length = 18 - static_cast<lv_coord_t>(fade * 10);  // 18 -> 8
+            } else if (diff <= 15.0f) {
+                // 15秒内：继续弱化但保持墨水屏可见
+                opacity = LV_OPA_60;
+                width = 2;
+                float fade = (diff - 5.0f) / 10.0f;
+                length = 8 - static_cast<lv_coord_t>(fade * 3);  // 8 -> 5
             } else {
-                // 计算被扫过的时间（逆时针方向，即已经过去的秒数）
-                int diff = (current_second - i + 60) % 60;
-                
-                lv_opa_t opacity;
-                lv_coord_t width;
-                lv_coord_t length;
-                
-                if (diff <= 5) {
-                    // 刚被扫过的5秒：逐渐弱化
-                    opacity = LV_OPA_90 - (diff * 6);  // 90% -> 60%（墨水屏最低阈值）
-                    width = 4 - (diff / 2);  // 4 -> 3 -> 2
-                    length = 18 - diff * 2;  // 18 -> 8
-                } else if (diff <= 15) {
-                    // 15秒内：继续弱化但保持墨水屏可见
-                    opacity = LV_OPA_60;  // 保持60%确保墨水屏显示
-                    width = 2;
-                    length = 8 - (diff - 5) / 3;  // 8 -> 5
-                } else {
-                    // 更早扫过的或未扫到的：最弱但仍可见（墨水屏最低阈值）
-                    opacity = LV_OPA_60;  // 墨水屏最低透明度60%
-                    width = 2;
-                    length = 3;  // 最短
-                }
-                
-                lv_obj_set_width(clock_second_lines_[i], width);
-                lv_obj_set_height(clock_second_lines_[i], length);
-                lv_obj_set_style_bg_opa(clock_second_lines_[i], opacity, 0);
+                // 更早扫过的或未扫到的：最弱但仍可见（墨水屏最低阈值）
+                opacity = LV_OPA_60;
+                width = 2;
+                length = 5;  // 最短长度5
             }
+            
+            lv_obj_set_width(clock_second_lines_[i], width);
+            lv_obj_set_height(clock_second_lines_[i], length);
+            lv_obj_set_style_bg_opa(clock_second_lines_[i], opacity, 0);
         }
     }
 }
