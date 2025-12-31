@@ -966,9 +966,17 @@ void LcdDisplay::UpdateStatusBar(bool update_all) {
         lv_obj_set_style_text_opa(clock_label_, LV_OPA_COVER, 0);
         lv_obj_clear_flag(clock_label_, LV_OBJ_FLAG_HIDDEN);
         lv_label_set_text(clock_label_, "00:00");
-        // 放大8倍以便在200x200屏幕上清晰可见
+        // 刷新布局以获得实际尺寸
+        lv_obj_update_layout(clock_label_);
+        // 设置缩放的pivot点为对象中心（缩放前的尺寸）
+        lv_coord_t label_w = lv_obj_get_width(clock_label_);
+        lv_coord_t label_h = lv_obj_get_height(clock_label_);
+        lv_obj_set_style_transform_pivot_x(clock_label_, label_w / 2, 0);
+        lv_obj_set_style_transform_pivot_y(clock_label_, label_h / 2, 0);
+        // 放大8倍
         lv_obj_set_style_transform_scale(clock_label_, 800, 0);
-        lv_obj_center(clock_label_);
+        // 居中：考虑缩放后的实际尺寸偏移
+        lv_obj_set_pos(clock_label_, (clock_w - label_w) / 2, (clock_h - label_h) / 2);
         lv_obj_move_foreground(clock_label_);
 
         // 创建60个秒针线条，排列成圆角矩形（倒角20px）
