@@ -4,9 +4,10 @@
         {
             "name": "waveshare-s3-epaper-1.54",
             "sdkconfig_append": [
-                "CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y",
-                "CONFIG_PARTITION_TABLE_CUSTOM_FILENAME=\"partitions/v2/8m.csv\""
+                "CONFIG_PARTITION_TABLE_CUSTOM_FILENAME=partitions/v1/4m.csv",
+                "CONFIG_ESPTOOLPY_FLASHSIZE=4MB"
             ]
         }
     ]
 }
+//"CONFIG_SPIRAM_MODE=Quad Mode PSRAM"

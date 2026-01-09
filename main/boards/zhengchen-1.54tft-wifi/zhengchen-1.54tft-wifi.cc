@@ -12,11 +12,16 @@
 
 #include <esp_log.h>
 #include <esp_lcd_panel_vendor.h>
+#include <wifi_station.h>
 
 #include <driver/rtc_io.h>
 #include <esp_sleep.h>
 
 #define TAG "ZHENGCHEN_1_54TFT_WIFI"
+
+LV_FONT_DECLARE(font_puhui_20_4);
+LV_FONT_DECLARE(font_awesome_20_4);
+
 
 class ZHENGCHEN_1_54TFT_WIFI : public WifiBoard {
 private:
@@ -80,12 +85,12 @@ private:
         boot_button_.OnClick([this]() {
             power_save_timer_->WakeUp();
             auto& app = Application::GetInstance();
-            if (app.GetDeviceState() == kDeviceStateStarting) {
-                EnterWifiConfigMode();
-                return;
+            if (app.GetDeviceState() == kDeviceStateStarting && !WifiStation::GetInstance().IsConnected()) {
+                ResetWifiConfiguration();
             }
             app.ToggleChatState();
         });
+
 
         // 设置开机按钮的长按事件（直接进入配网模式）
         boot_button_.OnLongPress([this]() {
@@ -98,7 +103,7 @@ private:
             app.SetDeviceState(kDeviceStateWifiConfiguring);
             
             // 重置WiFi配置以确保进入配网模式
-            EnterWifiConfigMode();
+            ResetWifiConfiguration();
         });
 
         volume_up_button_.OnClick([this]() {
@@ -161,7 +166,12 @@ private:
         ESP_ERROR_CHECK(esp_lcd_panel_invert_color(panel_, true));
 
         display_ = new ZHENGCHEN_LcdDisplay(panel_io_, panel_, DISPLAY_WIDTH, DISPLAY_HEIGHT, DISPLAY_OFFSET_X, DISPLAY_OFFSET_Y, 
-            DISPLAY_MIRROR_X, DISPLAY_MIRROR_Y, DISPLAY_SWAP_XY);
+            DISPLAY_MIRROR_X, DISPLAY_MIRROR_Y, DISPLAY_SWAP_XY, 
+        {
+            .text_font = &font_puhui_20_4,
+            .icon_font = &font_awesome_20_4,
+            .emoji_font = font_emoji_64_init(),
+        });
         display_->SetupHighTempWarningPopup();
     }
 
@@ -169,7 +179,7 @@ private:
     }
 
 public:
-    ZHENGCHEN_1_54TFT_WIFI() :
+ZHENGCHEN_1_54TFT_WIFI() :
         boot_button_(BOOT_BUTTON_GPIO),
         volume_up_button_(VOLUME_UP_BUTTON_GPIO),
         volume_down_button_(VOLUME_DOWN_BUTTON_GPIO) {
@@ -217,11 +227,11 @@ public:
         return true;
     }
 
-    virtual void SetPowerSaveLevel(PowerSaveLevel level) override {
-        if (level != PowerSaveLevel::LOW_POWER) {
+    virtual void SetPowerSaveMode(bool enabled) override {
+        if (!enabled) {
             power_save_timer_->WakeUp();
         }
-        WifiBoard::SetPowerSaveLevel(level);
+        WifiBoard::SetPowerSaveMode(enabled);
     }
 };
 

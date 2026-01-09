@@ -1,8 +1,8 @@
 #ifndef __CUSTOM_LCD_DISPLAY_H__
 #define __CUSTOM_LCD_DISPLAY_H__
 
-#include <driver/gpio.h>
 #include "lcd_display.h"
+#include "driver/gpio.h"
 
 /* Display color */
 typedef enum {
@@ -22,23 +22,27 @@ typedef struct {
     int buffer_len;
 }custom_lcd_spi_t;
 
-
+//SPI LCD显示器
 class CustomLcdDisplay : public LcdDisplay {
 public:
     CustomLcdDisplay(esp_lcd_panel_io_handle_t panel_io, esp_lcd_panel_handle_t panel,
                   int width, int height, int offset_x, int offset_y,
-                  bool mirror_x, bool mirror_y, bool swap_xy,custom_lcd_spi_t _lcd_spi_data);
+                  bool mirror_x, bool mirror_y, bool swap_xy,custom_lcd_spi_t _lcd_spi_data,
+                  DisplayFonts fonts);
     ~CustomLcdDisplay();
 
     void EPD_Init();    /* 墨水屏初始化 */
     void EPD_Clear();   /* 清空屏幕 */
     void EPD_Display(); /* 刷buffer到墨水屏 */
     
-    /*快速刷新*/
+    /*局部刷新*/
     void EPD_DisplayPartBaseImage();
     void EPD_Init_Partial();
     void EPD_DisplayPart();
     void EPD_DrawColorPixel(uint16_t x, uint16_t y,uint8_t color);
+
+    /*电源标签状态显示*/
+    void Power_label_OFF();
     
 private:
     const custom_lcd_spi_t lcd_spi_data;
@@ -47,7 +51,7 @@ private:
     spi_device_handle_t spi;
     uint8_t *buffer = NULL;
     
-    static void lvgl_flush_cb(lv_display_t * disp, const lv_area_t * area, uint8_t * color_p);
+    static void example_lvgl_flush_cb(lv_display_t * disp, const lv_area_t * area, uint8_t * color_p);
     
     void spi_gpio_init();
     void spi_port_init();

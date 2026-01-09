@@ -5,9 +5,11 @@
 #include "button.h"
 #include "led/circular_strip.h"
 #include "config.h"
+#include "font_awesome_symbols.h"
 #include "assets/lang_config.h"
 
 #include <esp_lcd_panel_vendor.h>
+#include <wifi_station.h>
 #include <esp_log.h>
 #include <driver/i2c_master.h>
 #include <driver/spi_common.h>
@@ -18,11 +20,19 @@
 
 #define TAG "magiclick_2p4"
 
+LV_FONT_DECLARE(font_puhui_16_4);
+LV_FONT_DECLARE(font_awesome_16_4);
+
 class NV3023Display : public SpiLcdDisplay {
 public:
     NV3023Display(esp_lcd_panel_io_handle_t panel_io, esp_lcd_panel_handle_t panel,
                 int width, int height, int offset_x, int offset_y, bool mirror_x, bool mirror_y, bool swap_xy)
-        : SpiLcdDisplay(panel_io, panel, width, height, offset_x, offset_y, mirror_x, mirror_y, swap_xy) {
+        : SpiLcdDisplay(panel_io, panel, width, height, offset_x, offset_y, mirror_x, mirror_y, swap_xy, 
+                    {
+                        .text_font = &font_puhui_16_4,
+                        .icon_font = &font_awesome_16_4,
+                        .emoji_font = font_emoji_32_init(),
+                    }) {
 
         DisplayLockGuard lock(this);
         // 只需要覆盖颜色相关的样式
@@ -43,7 +53,7 @@ public:
         // 设置内容区背景色和文本颜色
         lv_obj_set_style_bg_color(content_, lv_color_black(), 0);
         lv_obj_set_style_border_width(content_, 0, 0);
-        lv_obj_set_style_text_color(emoji_label_, lv_color_white(), 0);
+        lv_obj_set_style_text_color(emotion_label_, lv_color_white(), 0);
         lv_obj_set_style_text_color(chat_message_label_, lv_color_white(), 0);
     }
 };
@@ -61,6 +71,7 @@ private:
 
     esp_lcd_panel_io_handle_t panel_io = nullptr;
     esp_lcd_panel_handle_t panel = nullptr;
+
 
     void InitializePowerManager() {
         power_manager_ = new PowerManager(GPIO_NUM_48);
@@ -107,9 +118,8 @@ private:
     void InitializeButtons() {
         main_button_.OnClick([this]() {
             auto& app = Application::GetInstance();
-            if (app.GetDeviceState() == kDeviceStateStarting) {
-                EnterWifiConfigMode();
-                return;
+            if (app.GetDeviceState() == kDeviceStateStarting && !WifiStation::GetInstance().IsConnected()) {
+                ResetWifiConfiguration();
             }
         });
         main_button_.OnPressDown([this]() {
@@ -123,9 +133,8 @@ private:
         left_button_.OnClick([this]() {
             power_save_timer_->WakeUp();
             auto& app = Application::GetInstance();
-            if (app.GetDeviceState() == kDeviceStateStarting) {
-                EnterWifiConfigMode();
-                return;
+            if (app.GetDeviceState() == kDeviceStateStarting && !WifiStation::GetInstance().IsConnected()) {
+                ResetWifiConfiguration();
             }
             auto codec = GetAudioCodec();
             auto volume = codec->output_volume() - 10;
@@ -225,6 +234,7 @@ public:
         InitializeSpi();
         InitializeNv3023Display();
         GetBacklight()->RestoreBrightness();
+        
     }
 
     virtual Led* GetLed() override {
@@ -260,11 +270,11 @@ public:
         return true;
     }
 
-    virtual void SetPowerSaveLevel(PowerSaveLevel level) override {
-        if (level != PowerSaveLevel::LOW_POWER) {
+    virtual void SetPowerSaveMode(bool enabled) override {
+        if (!enabled) {
             power_save_timer_->WakeUp();
         }
-        WifiBoard::SetPowerSaveLevel(level);
+        WifiBoard::SetPowerSaveMode(enabled);
     }
 };
 

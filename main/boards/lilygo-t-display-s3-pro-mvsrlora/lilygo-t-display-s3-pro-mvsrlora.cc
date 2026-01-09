@@ -9,11 +9,15 @@
 
 #include <esp_log.h>
 #include <driver/i2c_master.h>
+#include <wifi_station.h>
 #include <esp_lcd_panel_io.h>
 #include <esp_lcd_panel_ops.h>
 #include "esp_lcd_st7796.h"
 
 #define TAG "LilygoTDisplays3ProMVSRLoraBoard"
+
+LV_FONT_DECLARE(font_puhui_16_4);
+LV_FONT_DECLARE(font_awesome_16_4);
 
 class Cst2xxse : public I2cDevice {
 public:
@@ -205,7 +209,12 @@ private:
 
         display_ = new SpiLcdDisplay(panel_io, panel,
                                   DISPLAY_WIDTH, DISPLAY_HEIGHT, DISPLAY_OFFSET_X, DISPLAY_OFFSET_Y, DISPLAY_MIRROR_X,
-                                  DISPLAY_MIRROR_Y, DISPLAY_SWAP_XY);
+                                  DISPLAY_MIRROR_Y, DISPLAY_SWAP_XY,
+                                  {
+                                      .text_font = &font_puhui_16_4,
+                                      .icon_font = &font_awesome_16_4,
+                                      .emoji_font = font_emoji_32_init(),
+                                  });
 
         gpio_config_t config;
         config.pin_bit_mask = BIT64(DISPLAY_BL);
@@ -222,12 +231,11 @@ private:
 
     void InitializeButtons() {
         boot_button_.OnClick([this]() {
-            power_save_timer_->WakeUp();
             auto& app = Application::GetInstance();
-            if (app.GetDeviceState() == kDeviceStateStarting) {
-                EnterWifiConfigMode();
-                return;
+            if (app.GetDeviceState() == kDeviceStateStarting && !WifiStation::GetInstance().IsConnected()) {
+                ResetWifiConfiguration();
             }
+            power_save_timer_->WakeUp();
             app.ToggleChatState();
         });
     }
@@ -263,11 +271,11 @@ public:
         return display_;
     }
 
-    virtual void SetPowerSaveLevel(PowerSaveLevel level) override {
-        if (level != PowerSaveLevel::LOW_POWER) {
+    virtual void SetPowerSaveMode(bool enabled) override {
+        if (!enabled) {
             power_save_timer_->WakeUp();
         }
-        WifiBoard::SetPowerSaveLevel(level);
+        WifiBoard::SetPowerSaveMode(enabled);
     }
     
     virtual Backlight* GetBacklight() override {

@@ -6,8 +6,10 @@
 #include "led/circular_strip.h"
 #include "config.h"
 #include "assets/lang_config.h"
+#include "font_awesome_symbols.h"
 
 #include <esp_lcd_panel_vendor.h>
+#include <wifi_station.h>
 #include <esp_log.h>
 #include <driver/i2c_master.h>
 #include <driver/spi_common.h>
@@ -21,11 +23,19 @@
 
 #define TAG "magiclick_2p5"
 
+LV_FONT_DECLARE(font_puhui_16_4);
+LV_FONT_DECLARE(font_awesome_16_4);
+
 class GC9107Display : public SpiLcdDisplay {
 public:
     GC9107Display(esp_lcd_panel_io_handle_t panel_io, esp_lcd_panel_handle_t panel,
                 int width, int height, int offset_x, int offset_y, bool mirror_x, bool mirror_y, bool swap_xy)
-        : SpiLcdDisplay(panel_io, panel, width, height, offset_x, offset_y, mirror_x, mirror_y, swap_xy) {
+        : SpiLcdDisplay(panel_io, panel, width, height, offset_x, offset_y, mirror_x, mirror_y, swap_xy, 
+                    {
+                        .text_font = &font_puhui_16_4,
+                        .icon_font = &font_awesome_16_4,
+                        .emoji_font = font_emoji_32_init(),
+                    }) {
     }
 };
 
@@ -76,6 +86,7 @@ private:
 
     esp_lcd_panel_io_handle_t panel_io = nullptr;
     esp_lcd_panel_handle_t panel = nullptr;
+
 
     void InitializePowerManager() {
         power_manager_ = new PowerManager(GPIO_NUM_48);
@@ -141,15 +152,22 @@ private:
         
     }
 
+
     void InitializeButtons() {
         main_button_.OnClick([this]() {
             auto& app = Application::GetInstance();
             if (GetNetworkType() == NetworkType::WIFI) {
-                if (app.GetDeviceState() == kDeviceStateStarting) {
+                if (app.GetDeviceState() == kDeviceStateStarting && !WifiStation::GetInstance().IsConnected()) {
                     // cast to WifiBoard
                     auto& wifi_board = static_cast<WifiBoard&>(GetCurrentBoard());
-                    wifi_board.EnterWifiConfigMode();
+                    wifi_board.ResetWifiConfiguration();
+                    Disable4GModule();
                 }
+            } else if(GetNetworkType() == NetworkType::ML307) {
+                
+                Enable4GModule();
+                // stop WiFi
+                esp_wifi_stop();
             }
         });        
         main_button_.OnDoubleClick([this]() {
@@ -308,11 +326,11 @@ public:
         return true;
     }
 
-    virtual void SetPowerSaveLevel(PowerSaveLevel level) override {
-        if (level != PowerSaveLevel::LOW_POWER) {
+    virtual void SetPowerSaveMode(bool enabled) override {
+        if (!enabled) {
             power_save_timer_->WakeUp();
         }
-        DualNetworkBoard::SetPowerSaveLevel(level);
+        DualNetworkBoard::SetPowerSaveMode(enabled);
     }
 };
 

@@ -4,6 +4,7 @@
 #include "button.h"
 #include "config.h"
 #include "mcp_server.h"
+#include <wifi_station.h>
 #include <esp_log.h>
 #include <driver/i2c_master.h>
 #include <driver/spi_common.h>
@@ -22,7 +23,7 @@
 #include "servo_dog_ctrl.h"
 #include "led_strip.h"
 #include "driver/rmt_tx.h"
-#include "device_state.h"
+#include "device_state_event.h"
 
 #include "sdkconfig.h"
 
@@ -170,10 +171,8 @@ private:
 
         boot_button_.OnClick([this]() {
             auto &app = Application::GetInstance();
-            // During startup (before connected), pressing BOOT button enters Wi-Fi config mode without reboot
-            if (app.GetDeviceState() == kDeviceStateStarting) {
-                EnterWifiConfigMode();
-                return;
+            if (app.GetDeviceState() == kDeviceStateStarting && !WifiStation::GetInstance().IsConnected()) {
+                ResetWifiConfiguration();
             }
             app.ToggleChatState();
         });
@@ -398,6 +397,11 @@ public:
         InitializeSpi();
         InitializeLcdDisplay();
         InitializeTools();
+
+        DeviceStateEventManager::GetInstance().RegisterStateChangeCallback([this](DeviceState previous_state, DeviceState current_state) {
+            ESP_LOGD(TAG, "Device state changed from %d to %d", previous_state, current_state);
+            this->GetAudioCodec()->EnableOutput(current_state == kDeviceStateSpeaking);
+        });
     }
 
     virtual AudioCodec* GetAudioCodec() override
